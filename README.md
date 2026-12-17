@@ -1,4 +1,4 @@
-# Minima 2.0
+# Minima 
 
 A Windows-first private study board. Open the board and change settings without connecting an account. Slack is needed to send study questions; voice is optional. No OpenAI API key is required.
 
