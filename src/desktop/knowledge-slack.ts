@@ -32,7 +32,6 @@ export interface ActivitySummary {
   distractingMinutes: number;
   neutralMinutes: number;
   uncertainMinutes: number;
-  confirmedFocusMinutes: number;
   switches: number;
 }
 
@@ -40,15 +39,15 @@ export interface ActivitySummary {
 function coarseActivity(period: ActivitySummaryPeriod, raw: unknown): ActivitySummary | undefined {
   if (!record(raw)) return;
   const max = period === 'today' ? 1440 : 10_080;
-  const { observedMinutes, productiveMinutes, distractingMinutes, neutralMinutes, uncertainMinutes, confirmedFocusMinutes, switches } = raw;
+  const { observedMinutes, productiveMinutes, distractingMinutes, neutralMinutes, uncertainMinutes, switches } = raw;
   const minutes = (value: unknown): value is number => typeof value === 'number'
     && Number.isFinite(value) && value >= 0 && value <= max;
   if (!minutes(observedMinutes) || !minutes(productiveMinutes) || !minutes(distractingMinutes)
-    || !minutes(neutralMinutes) || !minutes(uncertainMinutes) || !minutes(confirmedFocusMinutes)
+    || !minutes(neutralMinutes) || !minutes(uncertainMinutes)
     || typeof switches !== 'number' || !Number.isSafeInteger(switches) || switches < 0 || switches > 1_000_000) return;
   return { period, observedMinutes: Math.round(observedMinutes), productiveMinutes: Math.round(productiveMinutes),
     distractingMinutes: Math.round(distractingMinutes), neutralMinutes: Math.round(neutralMinutes),
-    uncertainMinutes: Math.round(uncertainMinutes), confirmedFocusMinutes: Math.round(confirmedFocusMinutes), switches };
+    uncertainMinutes: Math.round(uncertainMinutes), switches };
 }
 
 export interface SlackMemoryAdapter {

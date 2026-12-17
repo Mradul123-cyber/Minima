@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { MemoryEntry, MemoryFolder, MemoryOp, MemoryResult, MemorySearch } from '../core/knowledge-memory';
 import catalog from '../core/minima-jee-folders-v1.json';
+import type { MemorySnapshot } from '../core/studio-backup';
 
 const globalFolders: MemoryFolder[] = [
   { id: 'global', parentId: null, kind: 'global', name: 'Global', position: 4 },
@@ -251,6 +252,29 @@ export function createKnowledgeMemory(db: DatabaseSync) {
   return {
     listFolders,
     search,
+    restoreSnapshot(ownerInput:string,snapshot:MemorySnapshot) {
+      const owner=required(ownerInput,'owner');
+      const categories=new Set(listFolders().filter(row=>row.kind==='category').map(row=>row.id));
+      if(snapshot.entries.some(row=>!categories.has(row.folderId)))throw new Error('Unknown memory category in backup.');
+      scoped(()=>{
+        db.prepare('DELETE FROM minima_kg_entries WHERE owner=?').run(owner);
+        db.prepare('DELETE FROM minima_kg_aliases WHERE owner=?').run(owner);
+        db.prepare('DELETE FROM minima_kg_edges WHERE owner=?').run(owner);
+        const insert=db.prepare('INSERT INTO minima_kg_entries VALUES (?,?,?,?,?,?,?,?,?)');
+        for(const row of snapshot.entries)insert.run(owner,row.id,row.folderId,row.text,normalize(row.text),
+          JSON.stringify(row.tags),JSON.stringify(row.observations),row.updatedAt,row.status);
+        for(const row of snapshot.aliases)alias.run(owner,normalize(row.concept),normalize(row.alias),row.concept,row.alias);
+        for(const row of snapshot.relationships)connect.run(owner,normalize(row.from),normalize(row.to),normalize(row.relation),row.from,row.to,row.relation);
+      });
+    },
+    exportSnapshot(ownerInput:string) {
+      const owner=required(ownerInput,'owner');
+      const entries=(db.prepare('SELECT id,folder_id,text,tags,observations,updated_at,status FROM minima_kg_entries WHERE owner=? ORDER BY updated_at DESC,id').all(owner) as MemoryRow[])
+        .map(row=>({...entry(row),status:row.status}));
+      const aliases=ownerAliases.all(owner) as AliasRow[];
+      const relationships=db.prepare('SELECT from_label AS "from",to_label AS "to",relation FROM minima_kg_edges WHERE owner=? ORDER BY from_key,to_key,relation_key').all(owner) as {from:string;to:string;relation:string}[];
+      return {folders:listFolders(),entries,aliases,relationships};
+    },
     profile(ownerInput: string): MemoryEntry[] {
       const owner = required(ownerInput, 'owner');
       const rows = (ownedRows.all(owner) as MemoryRow[]).map(entry);

@@ -1,147 +1,138 @@
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync,rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import test from 'node:test';
-import { activityMonitoring,activitySiteMatches,decideActivity,DEFAULT_ACTIVITY_SETTINGS } from '../src/core/pilot-activity';
-import type { ActivitySettings,ActivityStatus } from '../src/core/pilot-activity';
+import { ACTIVITY_RETENTION_DAYS,DEFAULT_ACTIVITY_SETTINGS,activityMonitoring,decideActivity,migrateActivitySettings } from '../src/core/pilot-activity';
+import type { ActivityObservation,ActivitySettings } from '../src/core/pilot-activity';
 import { createPilotActivityStore } from '../src/desktop/pilot-activity-store';
 
-const M = 60_000;
-const first = new Date(2026, 11, 17, 10, 0, 0).getTime();
-const ruleSet: ActivitySettings['rules'] = [
-  {id:'editor',kind:'app',target:'notes.exe',classification:'productive',restriction:'none'},
-  {id:'default-youtube',kind:'site',target:'youtube.com',classification:'neutral',restriction:'allow'},
-  {id:'shorts',kind:'site',target:'youtube.com/shorts',classification:'distracting',restriction:'restrict'},
-  {id:'lecture',kind:'site',target:'youtube.com/lecture',classification:'productive',restriction:'allow'},
-];
-function enabled(extra?: Partial<ActivitySettings>): ActivitySettings {
-  return {
-    ...DEFAULT_ACTIVITY_SETTINGS, mode:'continuous', intervention:'focused', rules:ruleSet, dailyGoalMinutes:30,
-    permissions:{ applications:true,browser:true,restrictions:true,reminders:true,personalization:false,shareSummary:false }, ...extra,
-  };
-}
+const M=60_000;
+const first=new Date(2026,11,17,11).getTime();
+const fixture=(patch:Partial<ActivitySettings>={}):ActivitySettings=>({...DEFAULT_ACTIVITY_SETTINGS,enabled:true,reminders:true,
+  permissions:{applications:true,browser:true,sharing:'ask'},
+  rules:[
+    {id:'youtube',kind:'site',target:'youtube.com',mode:'smart'},
+    {id:'app',kind:'app',target:'C:\\Games\\sample.exe',mode:'always'},
+    {id:'site',kind:'site',target:'example.org',mode:'always'},
+  ],...patch});
+const video=(at:number,id='AbcDef12345',classification:ActivityObservation['classification']='distracting'):ActivityObservation=>({at,kind:'site',app:'chrome.exe',target:'youtube.com/watch',resourceKey:'youtube:'+id,classification});
+const appEvent=(at:number):ActivityObservation=>({at,kind:'app',target:'sample.exe'});
+const active={monitoring:true,overrideUntil:null};
 
-test('monitoring defaults off; schedules include only granted days including overnight', () => {
-  assert.equal(activityMonitoring(DEFAULT_ACTIVITY_SETTINGS,first,null),false);
-  const night = new Date(2026,11,17,23,45).getTime();
-  const settings = enabled({ mode:'scheduled', schedules:[{days:[new Date(night).getDay()], startMinute:23*60,endMinute:75}] });
-  assert.equal(activityMonitoring(settings,night,null),true);
-  assert.equal(activityMonitoring(settings,night + M*60,null),true);
-  assert.equal(activityMonitoring(settings,night + M*90,null),false);
-  assert.equal(activityMonitoring({...settings,permissions:DEFAULT_ACTIVITY_SETTINGS.permissions},night,null),false);
-  assert.equal(activityMonitoring({...settings,mode:'study-only'},night,null),false);
+test('safe defaults and migration keep old lists without activating collection',()=>{
+  assert.equal(activityMonitoring(DEFAULT_ACTIVITY_SETTINGS),false);
+  assert.deepEqual(DEFAULT_ACTIVITY_SETTINGS.permissions,{applications:false,browser:false,sharing:'ask'});
+  const migrated=migrateActivitySettings({mode:'continuous',intervention:'strict',rules:[{id:'site',kind:'site',target:'example.org',classification:'distracting',restriction:'restrict'}],
+    excludeApps:['secret.exe'],excludeSites:['private.example'],dailyGoalMinutes:30});
+  assert.equal(activityMonitoring(migrated),false);
+  assert.equal(migrated.blocking,false);
+  assert.equal(migrated.reminders,false);
+  assert.equal(migrated.dailyGoalMinutes,30);
+  assert.deepEqual(migrated.excludeApps,['secret.exe']);
+  assert.deepEqual(migrated.rules,[{id:'site',kind:'site',target:'example.org',mode:'always'}]);
 });
 
-test('classification uses path boundaries and explicit permissions; private, idle and uncertain never trigger restrictions', () => {
-  const settings = enabled();
-  const status: ActivityStatus = {
-    monitoring:true,focus:{id:'test',startedAt:first,plannedUntil:first+M*15,endedAt:null,endReason:null,studyMs:0,interruptionCount:0},
-    breakUntil:null,overrideUntil:null,
-  };
-  const act = (path: string) => decideActivity(settings,{kind:'site',at:first+20,target:'https://youtube.com'+path},status);
-  assert.equal(act('/lecture/topic').classification,'productive');
-  assert.equal(act('/shorts/1?token=private').action,'block');
-  assert.equal(act('/shortstop').classification,'neutral');
-  assert.equal(activitySiteMatches('tube.com','https://youtube.com/shorts'),false);
-  assert.equal(decideActivity(settings,{kind:'idle',at:first},status).action,'none');
-  assert.equal(decideActivity(settings,{kind:'app',target:'game.exe',at:first},status).classification,'uncertain');
-  assert.equal(decideActivity(settings,{kind:'site',target:'youtube.com/shorts',private:true,at:first},status).record,false);
-  assert.equal(decideActivity({...settings,permissions:{...settings.permissions,browser:false}},
-    {kind:'site',target:'youtube.com/shorts',at:first},status).record,false);
-  assert.equal(decideActivity({...settings,permissions:{...settings.permissions,restrictions:false}},
-    {kind:'site',target:'youtube.com/shorts',at:first},status).action,'remind');
-  assert.equal(decideActivity({...settings,permissions:{...settings.permissions,restrictions:false}},
-    {kind:'site',target:'youtube.com/shorts',at:first+10},status,first).action,'none');
+test('confident immediate blocks, educational and uncertain exemption, Never track priority',()=>{
+  const settings=fixture({blocking:true});
+  assert.equal(decideActivity(settings,video(first),active).action,'block');
+  assert.equal(decideActivity(settings,video(first,undefined,'productive'),active).action,'none');
+  assert.equal(decideActivity(settings,video(first,undefined,'uncertain'),active).action,'none');
+  assert.equal(decideActivity(settings,{...video(first),private:true},active).record,false);
+  assert.equal(decideActivity({...settings,excludeSites:['youtube.com']},video(first),active).record,false);
+  assert.equal(decideActivity({...settings,excludeApps:['chrome.exe']},video(first),active).record,false);
+  assert.equal(decideActivity(settings,{at:first,kind:'idle'},active).action,'none');
+  assert.equal(decideActivity(settings,video(first),{monitoring:false,overrideUntil:null}).record,false);
 });
 
-test('accurate activity durations, switches and interruption metrics; never persists website URLs', () => {
-  const db = new DatabaseSync(':memory:');
+test('reminders wait 2 minutes, repeat every 10, and do not interrupt blocks',()=>{
+  const db=new DatabaseSync(':memory:');
+  try{
+    const store=createPilotActivityStore(db);store.setSettings(fixture(),first);
+    assert.equal(store.observe(appEvent(first)).action,'none');
+    for(let i=1;i<4;i++)assert.equal(store.reassess(first+i*30_000)?.verdict.action,'none');
+    assert.equal(store.reassess(first+2*M)?.verdict.action,'remind');
+    for(let i=5;i<24;i++)assert.equal(store.reassess(first+i*30_000)?.verdict.action,'none');
+    assert.equal(store.reassess(first+12*M)?.verdict.action,'remind');
+    store.setSettings(fixture({blocking:true}),first+12*M);
+    assert.equal(store.observe(appEvent(first+12*M+1)).action,'block');
+  }finally{db.close();}
+});
+
+test('temporary overrides apply to exact video, are capped, expire and are not persisted',()=>{
+  const db=new DatabaseSync(':memory:');
+  try{
+    const store=createPilotActivityStore(db);store.setSettings(fixture({blocking:true}),first);
+    const original=video(first);assert.equal(store.observe(original).action,'block');
+    assert.equal(store.allow(original,31,first),false);
+    assert.equal(store.allow(original,5,first),true);
+    assert.equal(store.check(video(first+M)).action,'none');
+    assert.equal(store.check(video(first+M,'XyzDef12345')).action,'block');
+    assert.equal(store.check({...appEvent(first+M)}).action,'block');
+    assert.equal(store.check(video(first+5*M)).action,'block');
+    const next=createPilotActivityStore(db);assert.equal(next.check(video(first+M)).action,'block');
+  }finally{db.close();}
+});
+
+test('correction and aggregate preserve only allowed data; exclusion does not erase history',()=>{
+  const db=new DatabaseSync(':memory:');
+  try{
+    const now=Date.now()-10_000, store=createPilotActivityStore(db);store.setSettings(fixture(),now);
+    const original=video(now);
+    store.observe(original);store.flush(now+1000);
+    assert.equal(store.correct(original,'productive',now+1000),true);
+    assert.equal(store.correction(original.resourceKey!), 'educational');
+    const raw=db.prepare('SELECT key FROM pilot_activity_corrections').get();
+    assert.match(String(raw?.key),/^[a-f0-9]{64}$/);
+    assert.ok(!JSON.stringify(raw).includes('AbcDef12345'));
+    store.flush(now+3000);
+    const before=store.analytics(now+3000);
+    assert.equal(before.today.observedMs,3000);
+    assert.equal(before.today.productiveMs,2000);
+    assert.equal(before.days.length,ACTIVITY_RETENTION_DAYS);
+    assert.equal(before.usageByDay[before.today.date]?.[0]?.target,'youtube.com');
+    store.setSettings(fixture({excludeSites:['youtube.com'],permissions:{applications:true,browser:true,sharing:'never'}}),now+3000);
+    assert.equal(store.observe(video(now+4000)).record,false);
+    assert.equal(store.analytics(now+5000).today.observedMs,3000);
+    assert.equal(store.summary('today',now+5000),undefined);
+    store.clear(now+5000);
+    assert.equal(store.analytics(now+5000).today.observedMs,0);
+    assert.equal(store.correction(original.resourceKey!),undefined);
+  }finally{db.close();}
+});
+
+test('only known study tools are attributed as productive',()=>{
+  const settings=fixture();
+  assert.equal(decideActivity(settings,{at:first,kind:'app',target:'Anki.exe'},active).classification,'productive');
+  assert.equal(decideActivity(settings,{at:first,kind:'site',target:'desmos.com/calculator'},active).classification,'productive');
+  assert.equal(decideActivity(settings,{at:first,kind:'site',target:'notdesmos.com/calculator'},active).classification,'uncertain');
+});
+
+test('legacy allow rules are archived, not silently mapped to never-track',()=>{
+  const db=new DatabaseSync(':memory:');
   try {
-    const store = createPilotActivityStore(db);
-    assert.equal(store.observe({at:first,kind:'app',target:'notes.exe'}).record,false);
-    store.setSettings(enabled(),first);
-    store.startFocus(20,first);
-    store.observe({at:first,kind:'app',target:'C:\\Apps\\Notes.exe'});
-    store.observe({at:first+500,kind:'app',target:'notes.exe'});
-    store.observe({at:first+2000,kind:'site',target:'https://youtube.com/shorts/secret-id?token=abc#secret-fragment',app:'chrome.exe'});
-    store.observe({at:first+4000,kind:'idle'});
-    store.observe({at:first+5500,kind:'site',target:'https://youtube.com/shorts/private',private:true});
-    store.observe({at:first+7000,kind:'unknown'});
-    const a = store.analytics(first+8000);
-    assert.equal(a.today.productiveMs,2000);
-    assert.equal(a.today.distractingMs,2000);
-    assert.equal(a.today.observedMs,4000);
-    assert.equal(a.today.idleMs,1500);
-    assert.equal(a.today.studyMs,8000);
-    assert.equal(a.today.switches,1);
-    assert.equal(a.today.interruptions,1);
-    assert.equal(a.usage.find(s=>s.kind==='site')?.target,'youtube.com');
-    assert.doesNotMatch(JSON.stringify(db.prepare('SELECT * FROM pilot_activity_usage').all()),/private|secret|abc|https/);
-    assert.equal(store.summary('today',first+8000),undefined);
-    const settings = store.getSettings();
-    store.setSettings({...settings,permissions:{...settings.permissions,personalization:true,shareSummary:true}},first+8000);
-    assert.equal(store.summary('week',first+8000)?.period,'week');
-    assert.doesNotMatch(JSON.stringify(store.summary('week',first+8000)),/youtube|notes.exe/);
-  } finally { db.close(); }
+    const data={mode:'continuous',intervention:'focused',rules:[{id:'keep',kind:'site',target:'allowed.test',classification:'neutral',restriction:'allow'}],excludeApps:[],excludeSites:[]};
+    db.exec('CREATE TABLE pilot_activity_settings (id INTEGER PRIMARY KEY,body TEXT NOT NULL)');
+    db.prepare('INSERT INTO pilot_activity_settings VALUES(1,?)').run(JSON.stringify(data));
+    const store=createPilotActivityStore(db);
+    assert.equal(store.getSettings().enabled,false);
+    assert.deepEqual(store.getSettings().excludeSites,[]);
+    assert.deepEqual(store.getSettings().rules,[]);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM pilot_activity_legacy_settings').get()?.n,0);
+    store.setSettings(store.getSettings(),first);
+    assert.deepEqual(JSON.parse(String(db.prepare('SELECT body FROM pilot_activity_legacy_settings WHERE id=1').get()?.body)),data);
+  }finally{db.close();}
 });
 
-test('breaks and focused override suppress restrictions while strict keeps an independent emergency exit', () => {
-  const db = new DatabaseSync(':memory:');
+test('fixed retention skips first legacy migration, then prunes even when monitoring is off',()=>{
+  const db=new DatabaseSync(':memory:');
   try {
-    const store = createPilotActivityStore(db);
-    store.setSettings(enabled(),first);
-    store.startFocus(4,first);
-    const shorts = (at: number) => store.observe({kind:'site',target:'youtube.com/shorts/a',at}).action;
-    assert.equal(shorts(first),'block');
-    assert.equal(store.override(1,first+1000).overrideUntil,first+61_000);
-    assert.equal(shorts(first+2000),'none');
-    store.flush(first+30_000);
-    assert.equal(shorts(first+61_000),'block');
-    store.startBreak(1,first+62_000);
-    assert.equal(shorts(first+63_000),'none');
-    const settings = store.getSettings();
-    store.setSettings({...settings,intervention:'strict'},first+64_000);
-    assert.equal(store.override(1,first+65_000).overrideUntil,null);
-    store.endBreak(first+66_000);
-    assert.equal(shorts(first+66_000),'block');
-    const ended = store.endFocus('emergency',first+67_000);
-    assert.equal(ended.focus,null);
-    assert.notEqual(shorts(first+68_000),'block');
-    const data = store.analytics(first+68_000);
-    assert.equal(data.focusSessions[0]?.endReason,'emergency');
-    assert.equal(data.today.studyMs,63_000);
-  } finally { db.close(); }
-});
-
-test('preferences persist; exclusions remove matching history and no restriction resumes after restart', () => {
-  const temp = mkdtempSync(join(tmpdir(),'minima-activity-test-'));
-  const path = join(temp,'activity.sqlite');
-  try {
-    let db = new DatabaseSync(path), store = createPilotActivityStore(db);
-    store.setSettings(enabled({retentionDays:2}),first);
-    store.startFocus(20,first);
-    store.observe({kind:'app',target:'notes.exe',at:first});
-    store.observe({kind:'site',target:'youtube.com/shorts/a',app:'chrome.exe',at:first+1000});
-    store.flush(first+4000);
-    db.close();
-    db = new DatabaseSync(path);
-    try {
-      store = createPilotActivityStore(db);
-      const at = first+5000;
-      assert.equal(store.status(at).focus,null);
-      assert.equal(store.analytics(at).focusSessions[0]?.studyMs,4000);
-      assert.equal(store.analytics(at).focusSessions[0]?.endReason,'stopped');
-      const settings = store.getSettings();
-      assert.equal(settings.retentionDays,2);
-      store.setSettings({...settings,excludeSites:['youtube.com/shorts']},at);
-      assert.equal(store.analytics(at).usage.some(u=>u.kind==='site'),false);
-      assert.equal(store.observe({kind:'site',target:'youtube.com/shorts/a',at}).record,false);
-      store.flush(first+M*60*24*4);
-      assert.equal(store.analytics(first+M*60*24*4).usage.length,0);
-      assert.equal(store.clear(first+M*60*24*4).focus,null);
-      assert.equal(store.getSettings().mode,'continuous');
-    } finally { db.close(); }
-  } finally { rmSync(temp,{recursive:true,force:true}); }
+    db.exec('CREATE TABLE pilot_activity_settings (id INTEGER PRIMARY KEY,body TEXT NOT NULL)');
+    db.prepare('INSERT INTO pilot_activity_settings VALUES(1,?)').run(JSON.stringify({mode:'continuous',rules:[],excludeApps:[],excludeSites:[]}));
+    const migration=createPilotActivityStore(db);
+    db.prepare("INSERT INTO pilot_activity_usage (date,kind,target,source_app,classification,start_at,end_at) VALUES('2020-01-01','app','example.exe','','uncertain',1,2)").run();
+    assert.equal(migration.status(first).monitoring,false);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM pilot_activity_usage').get()?.n,1);
+    const later=createPilotActivityStore(db);
+    assert.equal(later.status(first).monitoring,false);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM pilot_activity_usage').get()?.n,0);
+  }finally{db.close();}
 });

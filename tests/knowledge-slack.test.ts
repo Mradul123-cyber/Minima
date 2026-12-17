@@ -226,7 +226,7 @@ test('an authorized activity summary is pulled only when explicitly requested an
   assert.equal(summaryReads,1);
   assert.deepEqual(context,{rid:req.rid,qid:'day',matches:[],relatedConcepts:[],activity:{
     period:'today',observedMinutes:63,productiveMinutes:32,distractingMinutes:8,neutralMinutes:14,
-    uncertainMinutes:10,confirmedFocusMinutes:28,switches:7,
+    uncertainMinutes:10,switches:7,
   }});
 });
 

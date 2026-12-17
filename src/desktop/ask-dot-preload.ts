@@ -11,6 +11,7 @@ const bridge: AskDotBridge = {
   ActivitySave: settings => ipcRenderer.invoke('ask-dot:activity-save', settings),
   ActivityAction: action => ipcRenderer.invoke('ask-dot:activity-action', action),
   ActivityPair: extensionIds => ipcRenderer.invoke('ask-dot:activity-pair', extensionIds),
+  ActivityCopyPairing: () => ipcRenderer.invoke('ask-dot:activity-copy-pairing'),
   MemoryFolders: () => ipcRenderer.invoke('ask-dot:memory-folders'),
   MemorySearch: input => ipcRenderer.invoke('ask-dot:memory-search', input),
   MemoryEdit: input => ipcRenderer.invoke('ask-dot:memory-edit', input),
@@ -36,6 +37,8 @@ const bridge: AskDotBridge = {
   StudioSave: prefs => ipcRenderer.invoke('ask-dot:studio-save',prefs),
   StudioStorage: () => ipcRenderer.invoke('ask-dot:studio-storage'),
   StudioClearAudio: () => ipcRenderer.invoke('ask-dot:studio-clear-audio'),
+  StudioRestore: request => ipcRenderer.invoke('ask-dot:studio-restore',request),
+  StudioExport: request => ipcRenderer.invoke('ask-dot:studio-export',request),
   Close: () => ipcRenderer.invoke('ask-dot:close'),
 };
 if (new URLSearchParams(location.search).get('view') === 'ask-dot') contextBridge.exposeInMainWorld('minimaAskDot', Object.freeze(bridge));

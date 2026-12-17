@@ -1,0 +1,68 @@
+/* Settings system pages, after the supplied Studio layout reference. */
+.studio-settings .studio-system-section{margin-block:25px 31px}
+.studio-settings .studio-system-section h2{margin:0 0 15px;display:flex;gap:11px;align-items:center;color:var(--studio-mint);font:690 11px/1.45 var(--studio-font);letter-spacing:.145em;text-transform:uppercase}
+.studio-settings .studio-system-section h2::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.studio-settings .studio-system-section h2::after{content:"";height:1px;background:var(--studio-line);flex:1}
+.studio-settings .studio-system-section:nth-of-type(even) h2{color:var(--studio-accent)}
+.studio-settings .studio-system-row{min-width:0;min-height:62px;padding:12px 4px;display:grid;grid-template-columns:25px minmax(0,1fr) auto;align-items:center;gap:8px 14px;border-bottom:1px solid var(--studio-line)}
+.studio-settings .studio-system-row:last-child{border-bottom:0}
+.studio-settings .studio-system-row>svg{color:var(--studio-mint);width:20px;height:20px}
+.studio-settings .studio-system-row>div strong{color:var(--studio-ink);font-weight:635}
+.studio-settings .studio-system-row p,.studio-settings .studio-system-service p{color:var(--studio-muted);margin:4px 0 0;font-size:13px;overflow-wrap:anywhere}
+.studio-settings .studio-system-note,.studio-settings .studio-system-service{border:1px solid var(--studio-line);border-radius:16px;background:linear-gradient(115deg,var(--studio-tint),transparent)}
+.studio-settings .studio-system-note{display:flex;align-items:flex-start;gap:14px;padding:17px 22px;color:var(--studio-body)}
+.studio-settings .studio-system-note>svg{color:var(--studio-accent);margin-top:3px;width:20px;height:20px}
+.studio-settings :is(.studio-system-note,.studio-system-service) h3{font:400 clamp(20px,2.1vw,27px)/1.15 var(--studio-serif);letter-spacing:-.035em;color:var(--studio-ink)}
+.studio-settings .studio-system-note p{font-size:13px;margin-top:6px}
+.studio-settings .studio-system-service{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px 19px;padding:20px 22px}
+.studio-settings .studio-system-service-mark{width:51px;height:51px;display:grid;place-items:center;border:1px solid var(--studio-line);border-radius:14px;color:var(--studio-mint);background:var(--studio-tint)}
+.studio-settings .studio-system-service-mark svg{width:28px;height:28px}
+.studio-settings .studio-system-service h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.studio-settings .studio-system-service .studio-connection{margin:6px 0 0}
+.studio-settings .studio-system-service .studio-connection button{margin-top:8px}
+.studio-settings .studio-system-pill{display:inline-flex;align-items:center;align-self:center;white-space:nowrap;border:1px solid var(--studio-line);border-radius:99px;background:var(--studio-tint);color:var(--studio-muted);font:600 10.5px/1.25 var(--studio-font);padding:4px 8px}
+.studio-settings .studio-system-next{width:32px;height:32px;border-radius:8px;color:var(--studio-muted);display:grid;place-items:center}
+.studio-settings .studio-system-next:hover{color:var(--studio-accent);background:var(--studio-tint)}
+.studio-settings .studio-system-feedback{color:var(--studio-mint)}
+.studio-settings .studio-system-about{--studio-cover:#1b3833;isolation:isolate;position:relative;overflow:hidden;display:grid;place-items:center start;background:var(--studio-cover);color:var(--studio-ink);min-height:clamp(145px,24vh,220px);padding:22px clamp(17px,3.5vw,42px);border:1px solid var(--studio-line);border-radius:17px;box-shadow:0 6px 13px #00131118}
+.studio-settings[data-theme=day] .studio-system-about{--studio-cover:#f6efd9}
+.studio-settings .studio-system-about .studio-system-landscape{position:absolute;inset:0 0 0 auto;width:69%;height:100%;z-index:-1;background:url('./assets/studio-settings/about-landscape-night.png') center/100% 100% no-repeat;mask-image:linear-gradient(90deg,transparent,#000 26%);pointer-events:none}
+.studio-settings[data-theme=day] .studio-system-landscape{background-image:url('./assets/studio-settings/about-landscape-day.png')}
+@media(max-width:700px){.studio-settings .studio-system-about .studio-system-landscape{width:100%;background-size:cover;mask-image:linear-gradient(145deg,transparent 16%,#000 69%)}}
+.studio-settings .studio-system-about p{margin-block:11px 0}
+@media(max-width:550px){
+  .studio-settings .studio-system-row{gap:7px 9px;grid-template-columns:20px minmax(0,1fr)}
+  .studio-settings .studio-system-row>:nth-child(3){grid-column:2;justify-self:start}
+  .studio-settings .studio-system-service{gap:10px;padding:13px}
+  .studio-settings .studio-system-service>button{grid-column:2}
+  .studio-settings .studio-system-note{padding:13px}
+}
+.studio-settings .studio-system-detail-link{width:100%;text-align:left;border:0;background:transparent;color:var(--studio-ink);font:inherit;cursor:pointer}
+.studio-settings .studio-system-detail-link span{min-width:0;display:grid;gap:4px}
+.studio-settings .studio-system-detail-link strong{font-weight:635}
+.studio-settings .studio-system-detail-link small{color:var(--studio-muted);font-size:13px}
+.studio-settings .studio-system-detail-link>svg:last-child{width:15px;color:var(--studio-muted)}
+.studio-settings .studio-system-detail-link:hover strong{color:var(--studio-mint)}
+.studio-settings .studio-system-licences{width:min(505px,calc(100vw - 24px));max-height:90dvh;overflow:auto;padding:26px 28px 28px;border:1px solid var(--studio-edge);border-radius:21px;background:var(--studio-paper);color:var(--studio-body);box-shadow:0 22px 100px #031b174a}
+.studio-settings .studio-system-licences::backdrop{background:#071a146c;backdrop-filter:blur(4px)}
+.studio-settings .studio-system-licences-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.studio-settings .studio-system-licences h2{margin:0;font:400 clamp(24px,6vw,31px)/1.2 var(--studio-serif);color:var(--studio-ink)}
+.studio-settings .studio-system-licences p{margin:10px 0 16px}
+.studio-settings .studio-system-licences pre{max-height:52dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.55;padding:12px;margin:0;border:1px solid var(--studio-line);border-radius:10px;background:var(--studio-tint)}
+@media(max-width:550px){
+ .studio-settings .studio-system-detail-link{grid-template-columns:20px minmax(0,1fr) auto}
+ .studio-settings .studio-system-detail-link>:nth-child(3){grid-column:3;justify-self:end}
+ .studio-settings .studio-system-licences{padding:20px}
+}
+.studio-settings .studio-system-data{width:min(620px,calc(100vw - 24px))}
+.studio-settings .studio-system-data section{border-top:1px solid var(--studio-line);padding-top:12px;margin-top:12px}
+.studio-settings .studio-system-data h3{font:620 14px/1.4 var(--studio-font);color:var(--studio-mint);margin:0 0 5px}
+.studio-settings .studio-system-data section p{margin:0;font-size:13px;line-height:1.55}
+
+.studio-export-password{display:grid;gap:4px;margin:10px 0;font-size:13px}.studio-export-password input{width:100%;box-sizing:border-box;border:1px solid var(--mp-line);border-radius:8px;background:var(--mp-panel);color:var(--mp-ink);padding:8px}
+
+.studio-system-form{display:grid;gap:10px;padding:12px 0;min-width:0}
+.studio-system-form label{display:grid;gap:6px;min-width:0}
+.studio-system-form :is(input,textarea){border:1px solid var(--studio-edge);border-radius:9px;background:var(--studio-well);color:var(--studio-ink);padding:8px 10px;font:inherit;width:100%;box-sizing:border-box}
+.studio-system-form textarea{resize:vertical}
+.studio-system-form p{margin:0;color:var(--studio-muted);font-size:.86rem}

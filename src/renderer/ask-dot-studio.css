@@ -200,3 +200,19 @@ dialog.studio-settings::backdrop{background:#071f19}
 .studio-settings .mp-memory-tags>li:has(button){padding:0;background:transparent;border:0}
 .studio-settings .mp-memory-tags button{font-size:inherit;border:1px solid var(--studio-edge);padding:3px 8px;border-radius:30px}
 @media(max-width:390px){.studio-exams{gap:4px}.studio-exams .studio-orbital{padding:5px;font-size:11px}}
+
+/* The original drawings sit beside the retained Minima headings. */
+.studio-hero[data-art='section'] {padding-inline-end:min(26%,240px)}
+.studio-hero[data-art='section']::before,.studio-hero[data-art='section']::after{display:none}
+.studio-settings svg.studio-section-art{--accent:var(--studio-accent);position:absolute;right:1%;top:50%;width:24%;height:auto;max-height:114px;color:var(--studio-mint);transform:translateY(-50%);pointer-events:none}
+@media(max-width:650px) {
+ .studio-hero[data-art='section']{padding-inline-end:0}
+ .studio-settings svg.studio-section-art{display:none}
+}
+.studio-search form{max-height:calc(100% - 14px);grid-template-rows:auto minmax(0,1fr)}
+.studio-search-results{grid-column:1/-1;min-height:0;max-height:min(62vh,500px);overflow:auto;overscroll-behavior:contain;padding:1px 3px}
+.studio-search .studio-result{justify-content:flex-start;min-height:44px;gap:11px}
+.studio-search .studio-result-copy{display:grid;min-width:0;gap:2px}
+.studio-search .studio-result-copy strong{color:var(--studio-ink);font-weight:620}
+.studio-search .studio-result-copy small{color:var(--studio-muted);font-size:11px;overflow-wrap:anywhere}
+.studio-main [data-setting-highlight=true]{outline:2px solid var(--studio-mint);outline-offset:4px;border-radius:7px;background:var(--studio-sage);scroll-margin-block:12px}

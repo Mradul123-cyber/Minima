@@ -44,7 +44,7 @@ function start() {
   }, true);
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open private board', click: open },
-    { label: 'End focus and lift restrictions', click: () => openBoard?.stopFocus() },
+    { label: 'Disable blocking', click: () => openBoard?.disableBlocking() },
     { type: 'separator' },
     { label: 'Quit Minima Board', click: () => app.quit() },
   ]));

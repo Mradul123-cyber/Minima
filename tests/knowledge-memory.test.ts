@@ -16,6 +16,25 @@ function open(file = ':memory:') {
   return { db, memory: createKnowledgeMemory(db) };
 }
 
+test('backup restore is owner scoped and rolls back invalid replacements',()=>{
+  const {db,memory}=open();
+  try {
+    memory.apply(owner,'seed',[{op:'create',folderId,text:'Saved example',tags:['velocity']}]);
+    memory.apply('other','seed',[{op:'create',folderId,text:'Unrelated owner'}]);
+    const saved=memory.exportSnapshot(owner);
+    const entry=saved.entries[0];
+    assert.ok(entry);
+    assert.throws(()=>memory.restoreSnapshot(owner,{...saved,entries:[entry,entry]}));
+    assert.deepEqual(memory.exportSnapshot(owner),saved);
+    assert.throws(()=>memory.restoreSnapshot(owner,{...saved,entries:[{...entry,folderId:'invalid'}]}));
+    assert.deepEqual(memory.exportSnapshot(owner),saved);
+    memory.clear(owner);
+    memory.restoreSnapshot(owner,saved);
+    assert.deepEqual(memory.exportSnapshot(owner),saved);
+    assert.equal(memory.search('other',{}).matches[0]?.text,'Unrelated owner');
+  } finally {db.close();}
+});
+
 test('lists global folders and actual chapter folders without exposing chapter goals', () => {
   const { db, memory } = open();
   try {

@@ -1,11 +1,13 @@
-import type { ActivityAnalytics, ActivitySettings, ActivityStatus } from './pilot-activity';
+import type { ActivityAnalytics,ActivitySettings,ActivityStatus } from './pilot-activity';
 export interface ActivitySnapshot {
-  settings: ActivitySettings;
-  status: ActivityStatus;
-  analytics: ActivityAnalytics;
-  sensorOn: boolean;
-  browserPairing?: { secret: string; port: number; extensionIds: string[] };
-  notice?: string;
-  advice?: string;
+  settings:ActivitySettings;
+  status:ActivityStatus;
+  analytics:ActivityAnalytics;
+  sensorOn:boolean;
+  browserPairing?:{port:number;extensionIds:string[]};
+  intervention?:{target:string;kind:'app'|'site';action:'remind'|'block';at:number};
+  smartYoutube?:{classification:'productive'|'distracting'|'uncertain'};
+  notice?:string;
+  advice?:string;
 }
-export type ActivityAction = 'start' | 'stop' | 'break' | 'resume' | 'override' | 'emergency' | 'clear';
+export type ActivityAction='clear'|'revoke'|'resume'|{kind:'override';minutes:number}|{kind:'correct';classification:'productive'|'distracting'};

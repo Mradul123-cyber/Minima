@@ -1,0 +1,12 @@
+.mp-history-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:8px 0; }
+.mp-history-toolbar label { display:inline-flex; min-width:0; align-items:center; gap:6px; font-size:13px; }
+.mp-history-toolbar svg { width:15px; height:15px; flex:none; }
+.mp-history select,.mp-history input:not([type=checkbox]) { color:var(--mp-ink); background:var(--mp-panel); border:1px solid var(--mp-line); border-radius:8px; padding:6px; min-width:0; max-width:155px; font:inherit; }
+.mp-history input[type=checkbox] { accent-color:var(--mp-accent); flex:none; }
+.mp-history .mp-history-action { display:grid; gap:6px; padding:10px; margin:8px 0; border:1px solid var(--mp-line); border-radius:10px; }
+.mp-history-action label { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.mp-history-action .mp-history-toolbar { margin:2px 0 0; }
+.mp-history .mp-history-danger { color:var(--mp-ink); border-style:dashed; }
+.mp-history .mp-history-row svg { flex:none; }
+.mp-history .mp-history-row span { overflow-wrap:anywhere; min-width:0; }
+.mp-history .mp-history-row small { display:block; color:var(--mp-muted); margin-top:2px; }

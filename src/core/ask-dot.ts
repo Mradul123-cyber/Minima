@@ -1,6 +1,7 @@
-import type { PilotChats, VoiceChunk, VoicePrefs, VoiceRequest, VoiceSend, VoiceStats, VoiceSynth } from './pilot-voice';
+import type { PilotHistory, VoiceChunk, VoicePrefs, VoiceRequest, VoiceSend, VoiceStats, VoiceSynth } from './pilot-voice';
 import type { MemoryFolder, MemoryResult, MemorySearch } from './knowledge-memory';
 import type { ActivityAction, ActivitySnapshot } from './pilot-activity-bridge';
+import type { RestoreRequest, RestoreResult } from './studio-backup';
 import type { StudioPrefs, StudioStorage } from './studio-settings';
 import type { ActivitySettings } from './pilot-activity';
 export const ASK_DOT_MAX = 2000;
@@ -44,8 +45,8 @@ export interface AskDotBridge {
   MemoryDelete: (input: {id:string}) => Promise<void>;
   MemoryClear: (input: {folderId?:string}) => Promise<void>;
   MemoryRelayStatus: () => Promise<'connected' | 'needs-permission' | 'off'>;
-  ReadVoiceChats: () => Promise<PilotChats | null>;
-  WriteVoiceChats: (chats:PilotChats) => Promise<void>;
+  ReadVoiceChats: () => Promise<PilotHistory | null>;
+  WriteVoiceChats: (history:PilotHistory) => Promise<void>;
   VoiceReadPreferences: () => Promise<VoicePrefs>;
   VoiceWritePreferences: (prefs:VoicePrefs) => Promise<void>;
   VoiceConfigured: () => Promise<boolean>;
@@ -59,10 +60,13 @@ export interface AskDotBridge {
   ActivitySave: (settings: ActivitySettings) => Promise<ActivitySnapshot>;
   ActivityAction: (action: ActivityAction) => Promise<ActivitySnapshot>;
   ActivityPair: (extensionIds: string) => Promise<ActivitySnapshot>;
+  ActivityCopyPairing: () => Promise<void>;
   StudioRead: () => Promise<{prefs: StudioPrefs | null; version:string}>;
   StudioSave: (prefs:StudioPrefs) => Promise<void>;
   StudioStorage: () => Promise<StudioStorage>;
   StudioClearAudio: () => Promise<StudioStorage>;
+  StudioRestore: (request:RestoreRequest) => Promise<RestoreResult>;
+  StudioExport: (request:{kind:'memories'}|{kind:'backup';passphrase:string}) => Promise<{saved:boolean}>;
   Close: () => Promise<void>;
 }
 declare global {

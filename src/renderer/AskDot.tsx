@@ -1,5 +1,5 @@
 import { ArrowUp, BookOpen, Camera, History, Layers, Mic, Moon, Paperclip, PencilLine, Settings, SquarePen, Sun, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import type { AskDotStatus } from '../core/ask-dot';
 import { ASK_DOT_CHANNEL_TEST, ASK_DOT_MAX } from '../core/ask-dot';
@@ -10,16 +10,19 @@ import AskDotStudio from './AskDotStudio';
 import type { StudioPage } from './AskDotStudio';
 import { studioDefaults, studioNeedsRestart } from '../core/studio-settings';
 import type { StudioPrefs } from '../core/studio-settings';
-import { VoiceSettings, usePilotSpeech } from './AskDotVoice';
-import { defaultVoicePrefs } from '../core/pilot-voice';
+import { usePilotSpeech } from './AskDotVoice';
+import { defaultVoicePrefs, voicePlaybackSpeed } from '../core/pilot-voice';
 import type { VoicePrefs } from '../core/pilot-voice';
 import { fallbackNarration, spokenText } from '../core/pilot-narration';
 import { WelcomeArt, WelcomeHeading } from './AskDotArt';
-import type { ActivitySnapshot } from '../core/pilot-activity-bridge';
+import type { ActivityAction, ActivitySnapshot } from '../core/pilot-activity-bridge';
+import AskDotHistory, { chatTitle as title } from './AskDotHistory';
+import { maxHistoryChats, legacyPilotHistorySchema } from '../core/pilot-voice';
+import type { PilotHistory } from '../core/pilot-voice';
 import './ask-dot.css';
 
 type Turn = { id:string; prompt: string; reply?: string; error?: string };
-type Chat = { id: string; turns: Turn[] };
+type Chat = PilotHistory['chats'][number];
 const cacheKey = 'minima-board-pilot-chats-v1';
 function readChats(): Chat[] {
   try {
@@ -27,10 +30,6 @@ function readChats(): Chat[] {
     if (Array.isArray(value)) return (value as Chat[]).slice(0,12).map(chat=>({...chat,turns:chat.turns.map(turn=>({...turn,id:turn.id||crypto.randomUUID()}))}));
   } catch { /* Storage is optional for the pilot. */ }
   return [];
-}
-function title(chat: Chat) {
-  const first = chat.turns[0]?.prompt.split(/\s+/).slice(0, 8).join(' ') ?? 'New conversation';
-  return first.length > 58 ? first.slice(0, 57) + '…' : first;
 }
 function Tool({ label, children, onClick, muted }: {label: string; children: ReactNode; onClick: () => void; muted?: boolean}) {
   return <button type="button" className={'mp-icon' + (muted ? ' is-muted' : '')} aria-label={label} title={label} onClick={onClick}>{children}</button>;
@@ -43,7 +42,12 @@ function connectionText(status: AskDotStatus | undefined) {
 export default function AskDot() {
   const [status, setStatus] = useState<AskDotStatus>();
   const [prompt, setPrompt] = useState('');
-  const [chats, setChats] = useState<Chat[]>(readChats);
+  const [history,setHistory]=useState<PilotHistory>({chats:[],folders:[]});
+  const chats=history.chats;
+  const historyQueue=useRef<Promise<void>>(Promise.resolve());
+  const lastHistory=useRef(history);
+  const historyLocked=useRef(false);
+  const [historySaving,setHistorySaving]=useState(false);
   const [chatsReady,setChatsReady]=useState(false);
   const [active, setActive] = useState<string>();
   const [panel, setPanel] = useState<'history'>();
@@ -61,6 +65,8 @@ export default function AskDot() {
   const studioOpen=Boolean(studio);
   const [activity,setActivity]=useState<ActivitySnapshot>();
   const [shareActivity,setShareActivity]=useState(false);
+  const [overrideMinutes,setOverrideMinutes]=useState('5');
+  const onActivityAction=(action:ActivityAction)=>void window.minimaAskDot.ActivityAction(action).then(setActivity).catch(()=>setNotice('Minima could not change the activity setting.'));
   useEffect(()=>{
     let mounted=true;
     const poll=()=>void window.minimaAskDot.Activity?.().then(s=>{if(mounted)setActivity(s);}).catch(()=>{});
@@ -68,7 +74,7 @@ export default function AskDot() {
     const timer=window.setInterval(poll,studioOpen ? 3000 : 5000);
     return ()=>{mounted=false;window.clearInterval(timer);};
   },[studioOpen]);
-  const mayShareActivity=activity?.settings.permissions.personalization===true&&activity.settings.permissions.shareSummary===true;
+  const sharingMode=activity?.settings.permissions.sharing;
   const [memoryRelay, setMemoryRelay] = useState<'connected' | 'needs-permission' | 'off'>('off');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState<'connect' | 'send'>();
@@ -77,11 +83,11 @@ export default function AskDot() {
   const feedEnd = useRef<HTMLDivElement>(null);
   const [voicePrefs,setVoicePrefs]=useState<VoicePrefs>({...defaultVoicePrefs});
   const [voiceConfigured,setVoiceConfigured]=useState(false);
-  const [teaching,setTeaching]=useState(false);
+  const teaching=prefs.liveTeaching;
   const [instant,setInstant]=useState(false);
   const [playback,setPlayback]=useState<{id:string;view:BoardPresentation}>();
   const [spoken,setSpoken]=useState<ReadonlySet<string>>(new Set());
-  const [deleteChat,setDeleteChat]=useState<string>();
+
   const currentChat=useRef<string|undefined>(undefined);
   const speechVersion=useRef(0);
   const speech=usePilotSpeech(voicePrefs);
@@ -90,7 +96,7 @@ export default function AskDot() {
     const next={...prefsRef.current,...update};
     prefsRef.current=next;
     setPrefs(next);
-    if(update.liveTeaching!==undefined)setTeaching(update.liveTeaching);
+    if(update.liveTeaching===false){stopSpeaking();setInstant(false);}
     saveStudio();
   }
   function saveStudio() {
@@ -107,6 +113,29 @@ export default function AskDot() {
     setStudio({page,search});
   }
   function closeStudio() {setStudio(undefined);requestAnimationFrame(()=>composer.current?.focus());}
+  async function refreshAfterRestore() {
+    historyLocked.current=true;
+    setChatsReady(false);
+    await Promise.allSettled([historyQueue.current,prefsQueue.current]);
+    try {
+      const [history,settings,voice]=await Promise.all([
+        window.minimaAskDot.ReadVoiceChats(),window.minimaAskDot.StudioRead(),window.minimaAskDot.VoiceReadPreferences(),
+      ]);
+      if(!history||!settings.prefs)throw new Error('Restored profile could not be read.');
+      lastHistory.current=history;
+      setHistory(history);
+      prefsRef.current=settings.prefs;
+      setPrefs(settings.prefs);
+      setVoicePrefs(voice);
+      setStudioIssue(undefined);
+      newChat();closeStudio();
+      setChatsReady(true);
+      setNotice('Minima backup restored.');
+    } catch {
+      closeStudio();
+      setNotice('Backup restored. Quit Minima from the tray and reopen it to load the restored profile.');
+    } finally {historyLocked.current=false;}
+  }
 
   function stopSpeaking() {
     speechVersion.current++;
@@ -146,13 +175,32 @@ export default function AskDot() {
     finally { if(version===speechVersion.current) setPlayback(undefined); }
   }
 
-  async function removeConversation(id:string) {
+  const persistHistory=useCallback((next:PilotHistory)=>{
+    historyQueue.current=historyQueue.current.catch(()=>{}).then(async()=>{
+      await window.minimaAskDot.WriteVoiceChats(next);
+      try {localStorage.removeItem(cacheKey);} catch { /* The main-process file is authoritative. */ }
+    });
+    return historyQueue.current;
+  },[]);
+  async function changeHistory(next:PilotHistory,deleted?:ReadonlySet<string>) {
+    if(!chatsReady||historyLocked.current||busy)throw new Error('Wait for Minima to finish before editing History.');
+    historyLocked.current=true;
+    setHistorySaving(true);
     try {
-      if(currentChat.current===id) newChat();
-      await window.minimaAskDot.VoiceClearConversation(id);
-      setChats(value=>value.filter(item=>item.id!==id));
-      setDeleteChat(undefined);
-    } catch {setNotice('Could not delete this conversation’s cached audio. Try again.');}
+      if(deleted&&currentChat.current&&deleted.has(currentChat.current))stopSpeaking();
+      await persistHistory(next);
+      lastHistory.current=next;
+      setHistory(next);
+      if(deleted&&currentChat.current&&deleted.has(currentChat.current))newChat();
+      if(deleted) {
+        const removed=await Promise.allSettled([...deleted].map(id=>window.minimaAskDot.VoiceClearConversation(id)));
+        if(removed.some(result=>result.status==='rejected'))setNotice('Chats deleted. Some audio remained cached; clear it in Storage & data.');
+      }
+    } catch { throw new Error('Could not save changes to History. Try again.'); }
+    finally {historyLocked.current=false;setHistorySaving(false);}
+  }
+  function removeConversations(ids:ReadonlySet<string>) {
+    return changeHistory({...history,chats:chats.filter(row=>!ids.has(row.id))},ids);
   }
   const chat = chats.find(c => c.id === active);
   const live = status === 'board-pilot' || status === 'connected';
@@ -171,23 +219,26 @@ export default function AskDot() {
       if(data.prefs&&prefsChange.current===0) {
         prefsRef.current=data.prefs;
         setPrefs(data.prefs);
-        setTeaching(data.prefs.liveTeaching);
       }
     }).catch(error=>{if(alive&&prefsChange.current===0)setStudioIssue(studioNeedsRestart(error)?'restart':'load');});
-    void Promise.all([window.minimaAskDot.ReadVoiceChats().catch(()=>null),prefsLoad]).then(([saved])=>{
+    void Promise.all([window.minimaAskDot.ReadVoiceChats(),prefsLoad]).then(([saved])=>{
       if(!alive)return;
-      if(saved)setChats(saved);
-      const latest=saved?.[0];
+      const recovery=saved?null:legacyPilotHistorySchema.safeParse(readChats());
+      const next=saved??(recovery?.success?recovery.data:{chats:[],folders:[]});
+      lastHistory.current=next;
+      setHistory(next);
+      if(!saved&&next.chats.length)void persistHistory(next).catch(()=>setNotice('Could not recover the previous local chat history.'));
+      const latest=next.chats[0];
       if(latest&&prefsRef.current.resume&&!boardTouched.current){currentChat.current=latest.id;setActive(latest.id);}
       setChatsReady(true);
-    });
+    }).catch(()=>{if(alive)setNotice('Could not load saved chats. Existing data has not been changed.');});
     return ()=>{alive=false;};
-  },[]);
+  },[persistHistory]);
   useEffect(() => {
-    if(!chatsReady) return;
-    try { localStorage.setItem(cacheKey, JSON.stringify(chats.slice(0, 12))); } catch { /* Fall back to the main-process archive. */ }
-    void window.minimaAskDot.WriteVoiceChats(chats).catch(()=>setNotice('Could not save this conversation locally.'));
-  }, [chats,chatsReady]);
+    if(!chatsReady||history===lastHistory.current)return;
+    lastHistory.current=history;
+    void persistHistory(history).catch(()=>setNotice('Could not save this conversation locally.'));
+  }, [history,chatsReady,persistHistory]);
   useEffect(() => {
     function onKey(event:KeyboardEvent) {
       if(studioOpen||event.defaultPrevented||event.altKey||!(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=='k')return;
@@ -238,15 +289,16 @@ export default function AskDot() {
     });
   }
   function updateChat(id: string, transform: (c: Chat) => Chat) {
-    setChats(all => {
-      const current = all.find(c => c.id === id) ?? { id, turns: [] };
-      return [transform(current), ...all.filter(c => c.id !== id)].slice(0, 12);
+    setHistory(value => {
+      const current = value.chats.find(c => c.id === id) ?? { id, turns: [] };
+      return {...value,chats:[transform(current),...value.chats.filter(c=>c.id!==id)]};
     });
   }
   async function send(e?: FormEvent, fixed = false) {
     e?.preventDefault();
     const text = fixed ? ASK_DOT_CHANNEL_TEST : prompt.trim();
-    if (!text || busy || !chatsReady || (!live && !fixed)) return;
+    if (!text || busy || historyLocked.current || !chatsReady || (!live && !fixed)) return;
+    if (!active&&chats.length>=maxHistoryChats) {setNotice('History is full. Delete some chats before starting a new one.');return;}
     boardTouched.current=true;
     const id = active ?? crypto.randomUUID();
     const turnId=crypto.randomUUID();
@@ -275,7 +327,7 @@ export default function AskDot() {
     setShareActivity(false);
     let outcome: Turn;
     try {
-      const res = await window.minimaAskDot.Send(text, context, turnIndex === 0,mode,mayShareActivity&&shareActivity);
+      const res = await window.minimaAskDot.Send(text, context, turnIndex === 0,mode,sharingMode==='ask'&&shareActivity);
       outcome = res.ok ? { id:turnId,prompt: text, reply: res.text } : { id:turnId,prompt: text, error: res.error };
       setStatus(await window.minimaAskDot.Status().catch(() => status));
     } catch { outcome = { id:turnId,prompt: text, error: 'Could not confirm the reply. Check the private Slack thread before trying again.' }; }
@@ -291,22 +343,16 @@ export default function AskDot() {
         <Tool label="Conversation history" onClick={() => setPanel(panel === 'history' ? undefined : 'history')}><History/></Tool>
         <Tool label="New conversation" onClick={newChat}><SquarePen/></Tool>
       </div>
-      <div className="mp-tools">{activity?.sensorOn&&<button type="button" className="mp-chip mp-activity-indicator" onClick={()=>openStudio('activity')}>● Activity on</button>}{activity?.status.focus&&<button type="button" className="mp-chip mp-activity-indicator" onClick={()=>void window.minimaAskDot.ActivityAction('emergency').then(setActivity).catch(()=>setNotice('Use the Minima tray menu to end focus.'))}>End focus</button>}<Tool label={light ? 'Chalk board' : 'Light board'} onClick={() => applyStudio({boardTheme:light?'chalk':'paper'})}>{light ? <Moon/> : <Sun/>}</Tool>
+      <div className="mp-tools">{activity?.sensorOn&&<button type="button" className="mp-chip mp-activity-indicator" onClick={()=>openStudio('activity')}>● Activity on</button>}<Tool label={light ? 'Switch to dark theme' : 'Switch to light theme'} onClick={() => applyStudio({boardTheme:light?'chalk':'paper'})}>{light ? <Moon/> : <Sun/>}</Tool>
         <Tool label="Settings" onClick={() => openStudio()}><Settings/></Tool>
         <span className="mp-rule"/><Tool label="Close Minima board" onClick={() => void window.minimaAskDot.Close()}><X/></Tool>
       </div>
     </header>
-    {panel==='history'&&<aside className="mp-panel" aria-label="Conversation history">
-      <div><h2>History</h2><Tool label="Close panel" onClick={()=>setPanel(undefined)}><X/></Tool></div>
-      {chats.length?chats.map(c=><div className="mp-chat-history" key={c.id}>
-        <button type="button" className="mp-chip mp-history-row" onClick={()=>openChat(c.id)}><History/>{title(c)}</button>
-        {deleteChat===c.id?<><button type="button" className="mp-chip" onClick={()=>void removeConversation(c.id)}>Confirm delete</button><button type="button" className="mp-chip" onClick={()=>setDeleteChat(undefined)}>Cancel</button></>
-          :<button type="button" className="mp-icon" aria-label={'Delete conversation: '+title(c)} onClick={()=>setDeleteChat(c.id)}><X/></button>}
-      </div>):<p>No conversations yet.</p>}
-    </aside>}
-    {studio&&<AskDotStudio initial={studio.page} initialSearch={studio.search} prefs={prefs} change={applyStudio} snapshot={activity} refresh={setActivity} chats={chats.length}
-      close={closeStudio} version={studioVersion} audioBusy={speech.busy} error={studioError} retrySave={studioIssue==='save'?saveStudio:undefined}
-      voice={<>{!voiceConfigured&&<p>Narration isn’t configured for this private board.</p>}<VoiceSettings prefs={voicePrefs} onChange={changeVoice} speech={speech} configured={voiceConfigured}/></>}
+    {panel==='history'&&<AskDotHistory history={history} disabled={!chatsReady||historySaving||Boolean(busy)} close={()=>setPanel(undefined)} open={openChat} save={changeHistory} remove={removeConversations}/>}
+    {studio&&<AskDotStudio initial={studio.page} initialSearch={studio.search} prefs={prefs} change={applyStudio} snapshot={activity} refresh={setActivity}
+      close={closeStudio} version={studioVersion} audioBusy={speech.busy} chatCount={chats.length}
+      historyBusy={!chatsReady||historySaving||Boolean(busy)} refreshAfterRestore={refreshAfterRestore} clearChats={()=>removeConversations(new Set(chats.map(row=>row.id)))} error={studioError} retrySave={studioIssue==='save'?saveStudio:undefined}
+      voice={{prefs:voicePrefs,onChange:changeVoice,speech,configured:voiceConfigured}}
       connections={<div className="studio-connection">
         <p><strong>{connectionText(status)}</strong></p>
         {memoryRelay==='connected'&&<p>Memory and chat share this connection. Minima sends only selected context to your private channel.</p>}
@@ -355,16 +401,35 @@ export default function AskDot() {
       </form>
       <div className="mp-teaching-controls">
         <button type="button" className="mp-chip" aria-pressed={teaching} onClick={()=>{
-          if(teaching){stopSpeaking();setInstant(false);} else void speech.unlock();
-          setTeaching(!teaching);
+          if(!teaching) void speech.unlock();
+          applyStudio({liveTeaching:!teaching});
         }}>Live teaching</button>
         {teaching && <label><input type="checkbox" checked={instant} onChange={e=>setInstant(e.target.checked)}/> Reveal answer</label>}
         {teaching && <label>Speed <select aria-label="Playback speed" value={voicePrefs.speed} onChange={e=>changeVoice({...voicePrefs,speed:Number(e.target.value)})}>
-          {[...new Set([.75,1,1.25,1.5,voicePrefs.speed])].sort().map(v=><option key={v} value={v}>{v}×</option>)}
+          {[...new Set([voicePlaybackSpeed.min,.75,1,1.25,1.5,voicePlaybackSpeed.max,voicePrefs.speed])].sort((a,b)=>a-b).map(v=><option key={v} value={v}>{v}×</option>)}
         </select></label>}
       </div>
-      {mayShareActivity&&<label className="mp-status"><input type="checkbox" checked={shareActivity} onChange={e=>setShareActivity(e.target.checked)}/> Let Dot request activity totals for this message</label>}
-      {activity?.advice&&<p className="mp-status" role="status">{activity.advice}</p>}
+      {sharingMode==='ask'&&<label className="mp-status"><input type="checkbox" checked={shareActivity} onChange={e=>setShareActivity(e.target.checked)}/> Let Dot request activity totals for this message</label>}
+      {activity?.intervention?.action==='remind'&&<section className="mp-activity-prompt" aria-label="Distraction reminder">
+        <span>You’ve spent time on {activity.intervention.target}. Ready to get back to studying?</span>
+        <div><button className="mp-chip" type="button" onClick={()=>onActivityAction('resume')}>Dismiss reminder</button></div>
+      </section>}
+      {activity?.intervention?.kind==='app'&&activity.intervention.action==='block'&&<section className="mp-activity-prompt" aria-label="App blocked">
+        <strong>{activity.intervention.target} was blocked</strong>
+        <div>
+          <button className="mp-chip" type="button" onClick={()=>onActivityAction('resume')}>Back to study</button>
+          {[5,15,30].map(minutes=><button className="mp-chip" type="button" key={minutes} onClick={()=>onActivityAction({kind:'override',minutes})}>Allow {minutes} min</button>)}
+          <form onSubmit={event=>{event.preventDefault();const minutes=Number(overrideMinutes);if(Number.isInteger(minutes)&&minutes>=1&&minutes<=30)onActivityAction({kind:'override',minutes});}}>
+            <input aria-label="Custom allow minutes" type="number" min={1} max={30} step={1} required value={overrideMinutes} onChange={event=>setOverrideMinutes(event.currentTarget.value)}/>
+            <button className="mp-chip" type="submit">Allow custom minutes</button>
+          </form>
+        </div>
+      </section>}
+      {activity?.smartYoutube&&<section className="mp-activity-prompt" aria-label="Correct YouTube classification">
+        <span>YouTube: {activity.smartYoutube.classification}</span>
+        <div>{(['productive','distracting'] as const).map(classification=><button className="mp-chip" type="button" key={classification}
+          disabled={activity.smartYoutube?.classification===classification} onClick={()=>onActivityAction({kind:'correct',classification})}>Mark {classification}</button>)}</div>
+      </section>}
       {speech.error && <p className="mp-status" role="status">{speech.error}</p>}
       {teaching && !voiceConfigured && <p className="mp-status">Voice is not configured. Visual answers still work.</p>}
       {!chat && <nav className="mp-starters" aria-label="Study starters">

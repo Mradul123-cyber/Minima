@@ -1,0 +1,14 @@
+- Refined Studio settings
+- Unified board themes
+- Synced teaching controls
+- Added conversation folders
+- Exported learning memories
+- Encrypted backup and restore
+- Simplified Focus controls
+- Expanded activity reports
+- Tightened privacy controls
+- Local YouTube classification
+- Simplified browser pairing
+- Fixed Activity screen crashes
+- Fixed Focus saving
+- Verified Windows regression tests

@@ -50,3 +50,6 @@ html:has(.minima-pilot),body:has(.minima-pilot),body:has(.minima-pilot) #root{he
 .mp-chat-history{flex-wrap:nowrap}.mp-chat-history .mp-history-row{min-width:0;flex:1}
 .mp-cue-item{min-width:0;transition:background-color .25s,box-shadow .25s;border-radius:6px}.mp-voice-highlight{background:var(--mp-chip);box-shadow:0 0 0 4px var(--mp-chip)}
 @media(prefers-reduced-motion:reduce){.mp-cue-item{transition:none}}
+.mp-activity-prompt{display:grid;gap:8px;border:1px solid var(--mp-line);border-radius:10px;padding:8px 10px;color:var(--mp-ink);font-size:.82rem}
+.mp-activity-prompt>div,.mp-activity-prompt form{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.mp-activity-prompt input{width:4rem;color:inherit;background:transparent;border:1px solid var(--mp-line);border-radius:6px;padding:4px}

@@ -1,6 +1,6 @@
-import type { FormEvent } from 'react';
-import { useEffect, useId, useRef, useState } from 'react';
-import type { VoicePrefs, VoiceRequest, VoiceStats } from '../core/pilot-voice';
+import { useEffect, useRef, useState } from 'react';
+import { voicePlaybackSpeed } from '../core/pilot-voice';
+import type { VoicePrefs, VoiceRequest } from '../core/pilot-voice';
 import './ask-dot-voice.css';
 
 const SPEECH_RATE = 24_000;
@@ -10,7 +10,6 @@ const finalEventGraceMs = 110;
 const previewConversation = '00000000-0000-4000-8000-000000000050';
 const previewResponse = '00000000-0000-4000-8000-000000000051';
 const previews: Record<VoicePrefs['language'], string> = {
-  auto: 'Hi, I am your Minima study voice. Let us work through one idea at a time.',
   en: 'Hi, I am your Minima study voice. Let us work through one idea at a time.',
   hi: 'नमस्ते! मैं मिनिमा से हूँ। चलिए, एक बार में एक विचार समझते हैं।',
   hinglish: 'नमस्ते! Let us understand this idea step by step.',
@@ -110,7 +109,7 @@ export function usePilotSpeech(prefs: VoicePrefs) {
       setError('Audio playback is not available on this device.');
       return Promise.resolve();
     }
-    const rate = Number.isFinite(prefs.speed) ? Math.min(2, Math.max(0.5, prefs.speed)) : 1;
+    const rate = Number.isFinite(prefs.speed) ? Math.min(voicePlaybackSpeed.max, Math.max(voicePlaybackSpeed.min, prefs.speed)) : 1;
     setBusy(true);
     return new Promise(resolve => {
       let stopped = false;
@@ -251,72 +250,4 @@ export function usePilotSpeech(prefs: VoicePrefs) {
   }
 
   return { play, stop, busy, error, unlock, preview };
-}
-
-export function VoiceSettings({ prefs, onChange, speech, configured = true }: {
-  prefs: VoicePrefs;
-  onChange: (prefs: VoicePrefs) => void;
-  speech: ReturnType<typeof usePilotSpeech>;
-  configured?:boolean;
-}) {
-  const heading = useId();
-  const [stats, setStats] = useState<VoiceStats>();
-  const [statsError, setStatsError] = useState('');
-  const [loading, setLoading] = useState(false);
-  function change(event: FormEvent<HTMLSelectElement>, key: 'voice' | 'language' | 'speed') {
-    const value = event.currentTarget.value;
-    if (key === 'speed') onChange({ ...prefs, speed: Number(value) });
-    else if (key === 'voice' && (value === 'aarav' || value === 'mira')) onChange({ ...prefs, voice: value });
-    else if (key === 'language' && (value === 'auto' || value === 'en' || value === 'hi' || value === 'hinglish')) {
-      onChange({ ...prefs, language: value });
-    }
-  }
-
-  async function loadStats() {
-    if (loading) return;
-    setLoading(true);
-    setStatsError('');
-    try { setStats(await window.minimaAskDot.VoiceStats()); }
-    catch { setStatsError('Voice activity could not be loaded.'); }
-    finally { setLoading(false); }
-  }
-
-  return <section className="mp-voice-settings" aria-labelledby={heading}>
-    <h3 id={heading}>Voice</h3>
-    <div className="mp-voice-fields">
-      <label>Voice<select name="voice" value={prefs.voice} onChange={event => change(event, 'voice')}>
-        <option value="aarav">Aarav</option><option value="mira">Mira</option>
-      </select></label>
-      <label>Spoken language<select name="language" value={prefs.language} onChange={event => change(event, 'language')}>
-        <option value="auto">Automatic</option><option value="en">English</option>
-        <option value="hi">Hindi</option><option value="hinglish">Hinglish</option>
-      </select></label>
-      <label>Playback speed<select name="speed" value={prefs.speed} onChange={event => change(event, 'speed')}>
-        {[...new Set([0.75, 0.9, 1, 1.15, 1.25, 1.5, 1.75, prefs.speed])].sort((a, b) => a - b)
-          .map(value => <option key={value} value={value}>{value}×</option>)}
-      </select></label>
-    </div>
-    <div className="mp-voice-actions">
-      <button type="button" disabled={!configured} onClick={() => void speech.preview('aarav')}>Preview Aarav</button>
-      <button type="button" disabled={!configured} onClick={() => void speech.preview('mira')}>Preview Mira</button>
-      {speech.busy && <button type="button" onClick={speech.stop}>Stop voice</button>}
-    </div>
-    {speech.error && <p className="mp-voice-error" role="alert">{speech.error}</p>}
-    <details className="mp-voice-advanced" onToggle={event => { if (event.currentTarget.open && !stats) void loadStats(); }}>
-      <summary>Voice activity (advanced)</summary>
-      {loading && <p role="status">Loading voice activity…</p>}
-      {statsError && <p className="mp-voice-error" role="alert">{statsError}</p>}
-      {stats && <dl>
-        <dt>Fresh characters</dt><dd>{stats.freshChars.toLocaleString()}</dd>
-        <dt>Router-cache characters</dt><dd>{stats.routerChars.toLocaleString()}</dd>
-        <dt>Local replays</dt><dd>{stats.localReplays.toLocaleString()}</dd>
-        <dt>Estimated spend</dt><dd>{'$' + stats.estimatedUsd.toFixed(4)}</dd>
-        <dt>Estimated local savings</dt><dd>{'$' + stats.estimatedLocalSavingsUsd.toFixed(4)}</dd>
-        <dt>Audio duration</dt><dd>{stats.durationSeconds.toFixed(1)} s</dd>
-        <dt>First-audio latency</dt><dd>{Math.round(stats.firstAudioMs)} ms</dd>
-        <dt>Failures</dt><dd>{stats.failures.toLocaleString()}</dd>
-      </dl>}
-      <button type="button" disabled={loading} onClick={() => void loadStats()}>Refresh voice activity</button>
-    </details>
-  </section>;
 }

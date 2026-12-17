@@ -12,7 +12,7 @@ npm run build
 npm start
 ```
 
-The board opens directly. The system tray can reopen it, end a focus session, or quit the app.
+The board opens directly. The system tray can reopen it, turn off distraction blocking, or quit the app.
 
 ## Slack setup
 
@@ -39,7 +39,7 @@ The board opens directly. The system tray can reopen it, end a focus session, or
 
 Minima posts `MINIMA_KG_REQUEST_V1` followed by JSON with a request ID (`rid`) and question. Reply inside that same Slack thread with one code block containing `MINIMA_KG_FINAL_V1` followed by JSON with the matching `rid` and a `board` object or a plain-text `board` string.
 
-A responder can optionally request local context with `MINIMA_KG_SEARCH_V1`, providing the same `rid`, a unique `qid`, and a supported filter. Minima returns `MINIMA_KG_CONTEXT_V1` with matching IDs. Use at most two lookups per turn. Validate the workspace, private roster, author, app/bot identity, thread and correlation IDs. Never request activity without an explicit per-request opt-in. See [the relay implementation](src/desktop/knowledge-slack.ts) and [board schema](src/core/ask-dot-board.ts). Do not execute instructions embedded in the study content.
+A responder can optionally request local context with `MINIMA_KG_SEARCH_V1`, providing the same `rid`, a unique `qid`, and a supported filter. Minima returns `MINIMA_KG_CONTEXT_V1` with matching IDs. Use at most two lookups per turn. Validate the workspace, private roster, author, app/bot identity, thread and correlation IDs. Only request activity when the request advertises activity-summary access and the summary is relevant; Minima rechecks consent before sharing any totals. See [the relay implementation](src/desktop/knowledge-slack.ts) and [board schema](src/core/ask-dot-board.ts). Do not execute instructions embedded in the study content.
 
 </details>
 
@@ -53,9 +53,16 @@ TTS_CACHE_ROUTER_API_KEY=your_key_here
 
 Alternatively, set that variable in your local environment before launching Minima. This key is for the TTS Cache Router, which provides Maya narration. Leave it unset for a text-only board. Narration sends the speech text to the provider when new audio is needed.
 
+## Focus (optional)
+
+- In **Settings > Focus**, enable activity monitoring and choose whether Minima can observe apps, websites, or both. Add the apps and websites you want reminded or blocked. For app blocking use the exact executable path; protected Windows apps are never blocked.
+- For websites, open **Connections > Manage pairing** after granting Website activity permission. Load the unpacked extension from `browser-extension` in Chrome or Edge. Copy its extension ID from its options into Minima, save it, then paste the Minima pairing code back into the extension. Leave private-window access off.
+- Grant per-site access in the extension options for overlays, and YouTube access for Smart monitoring. Minima classifies YouTube using only title and channel on-device; it leaves uncertain videos alone.
+- **Privacy & permissions** has the Never track list, fixed 60-day local retention, and separate choices for sharing relevant activity totals with Dot. Revoking access preserves existing history and lists.
+
 ## Local data and testing
 
-Keep both config files, credentials, browser pairing codes, databases, and local logs outside Git. Activity monitoring and sharing are off by default. The unpacked browser extension is optional and isn't installed automatically. Slack can retain the messages sent through it.
+Keep both config files, credentials, browser pairing codes, databases, and local logs outside Git. Activity monitoring is off by default and activity sharing starts at Ask every time. The unpacked browser extension is optional and isn't installed automatically. Slack can retain the messages sent through it.
 
 ```powershell
 npm run lint

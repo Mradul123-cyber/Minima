@@ -1,5 +1,6 @@
 import { installPilotActivity } from './pilot-activity-ipc';
 import { installPilotVoice } from './pilot-voice-ipc';
+import { installStudioExport } from './studio-export';
 import { voiceSendSchema } from '../core/pilot-voice';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -97,14 +98,37 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
   }
   const voice=installPilotVoice(authorize,voiceOwner,()=>window);
   const activity=installPilotActivity(boardPilot,authorize,voiceOwner,()=>Boolean(window?.isVisible()&&window.isFocused()),activityIndicator);
+  installStudioExport({authorize,window:()=>window,owner:voiceOwner,
+    memories:owner=>{
+      const knowledge=getKnowledge?.();
+      if(!knowledge)throw new Error('Local Minima memory is unavailable.');
+      return knowledge.exportSnapshot(owner);
+    },
+    backup:owner=>({...voice.backupSnapshot(owner),activity:activity.backupSettings()}),
+    restore:(owner,payload)=>{
+      const knowledge=getKnowledge?.();
+      if(!knowledge||pending||oauth)throw new Error('Finish your reply or connection before restoring.');
+      const undo:(()=>void)[]=[];
+      try {
+        undo.push(voice.restoreSnapshot(owner,payload.data));
+        undo.push(activity.restoreSettings(payload.data.activity));
+        knowledge.restoreSnapshot(owner,payload.memories);
+      } catch {
+        let rollbackFailed=false;
+        for(const revert of undo.reverse())try {revert();} catch {rollbackFailed=true;}
+        if(rollbackFailed)throw new Error('Restore stopped and rollback could not finish. Keep your backup file.');
+        throw new Error('Restore could not be completed. Your previous data was retained.');
+      }
+      try {activity.start();} catch { /* Updated settings still load on the next start. */ }
+    },
+  });
   ipcMain.handle('ask-dot:status', e => { authorize(e); return status(); });
   ipcMain.handle('ask-dot:close', e => { authorize(e); window?.close(); });
   function localMemory() {
-    const destination = target();
     const knowledge = getKnowledge?.();
-    if (!destination || !knowledge) throw new Error('Set up your local Minima profile first.');
-    const owner = destination.teamId + ':' + destination.ownerId;
-    return { knowledge, owner };
+    if (!knowledge) throw new Error('Local Minima memory is unavailable.');
+    // Local settings work before Slack setup. Configured accounts stay partitioned from the offline profile.
+    return { knowledge, owner: voiceOwner() };
   }
   ipcMain.handle('ask-dot:memory-relay-status', e => {
     authorize(e);
@@ -225,7 +249,7 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
             const answer = await askSlackMemory(api, destination, token, text,
               typeof previous === 'string' ? previous.slice(0, 330) : undefined, firstTurn === true, {
                 profile: () => knowledge.profile(owner),
-                ...(shareActivity===true&&activity.shareAllowed()?{activitySummary:(period:'today'|'week')=>activity.summary(period)}:{}),
+                ...(activity.shareAllowed(shareActivity===true)?{activitySummary:(period:'today'|'week')=>activity.summary(period,shareActivity===true)}:{}),
                 search: filter => {
                   if (!filter.folderQuery) return knowledge.search(owner, filter);
                   const query = filter.folderQuery.toLocaleLowerCase('en').trim();
@@ -274,6 +298,26 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
         nodeIntegration: false, webSecurity: true, devTools: !app.isPackaged },
     });
     window = win;
+    // Keep these shortcuts local to this board without the stock Electron menu.
+    win.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || input.alt) return;
+      const fullscreen = input.key === 'F11' && !input.control && !input.meta && !input.shift;
+      const primaryModifier = process.platform === 'darwin' ? input.meta && !input.control : input.control && !input.meta;
+      const reload = input.key.toLowerCase() === 'r' && primaryModifier;
+      if (!fullscreen && !reload) return;
+      event.preventDefault();
+      if (input.isAutoRepeat) return;
+      if (fullscreen) {
+        win.setFullScreen(!win.isFullScreen());
+        return;
+      }
+      if (win.webContents.isLoadingMainFrame()) return;
+      oauth?.abort();
+      pending?.abort();
+      voice.stopAll();
+      if (input.shift) win.webContents.reloadIgnoringCache();
+      else win.webContents.reload();
+    });
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', e => e.preventDefault());
     win.webContents.on('will-attach-webview', e => e.preventDefault());
@@ -289,5 +333,5 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
     };
     void load().catch(() => { if (!win.isDestroyed()) win.close(); });
   };
-  return Object.assign(open,{stopFocus:activity.stopFocus});
+  return Object.assign(open,{disableBlocking:activity.disableBlocking});
 }

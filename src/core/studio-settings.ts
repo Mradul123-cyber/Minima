@@ -2,9 +2,10 @@ import { z } from 'zod';
 
 export const studioPrefsSchema = z.object({
   name: z.string().trim().max(60),
-  grade: z.enum(['', 'Class 11', 'Class 12', 'Drop year']),
+  grade: z.enum(['', 'Class 10', 'Class 11', 'Class 12', 'Drop year', 'Other']),
+  examYear: z.enum(['', '2026', '2027', '2028', '2029', '2030', '2031']).default(''),
+  avatarColor: z.enum(['Pine', 'Indigo', 'Copper', 'Graphite']).default('Pine'),
   exam: z.enum(['', 'JEE Main', 'JEE Advanced', 'Both exams']),
-  settingsTheme: z.enum(['night', 'day']),
   boardTheme: z.enum(['chalk', 'paper']),
   lessonSize: z.enum(['standard', 'large', 'extra-large']),
   enterSends: z.boolean(),
@@ -16,9 +17,9 @@ export const studioPrefsSchema = z.object({
 export type StudioPrefs = z.infer<typeof studioPrefsSchema>;
 
 export const studioDefaults: StudioPrefs = {
-  name: '', grade: '', exam: '', settingsTheme: 'night', boardTheme: 'chalk',
+  name: '', grade: '', examYear: '', avatarColor: 'Pine', exam: 'Both exams', boardTheme: 'chalk',
   lessonSize: 'standard', enterSends: true, resume: false,
-  sketches: true, motion: true, liveTeaching: false,
+  sketches: true, motion: true, liveTeaching: true,
 };
 
 export function studioNeedsRestart(error:unknown) {

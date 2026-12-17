@@ -1,3 +1,4 @@
+import { Activity, BadgeCheck, BookOpen, Brain, ChevronDown, CircleAlert, Frown, GraduationCap, Pencil, RotateCcw, Search, Settings2, Trash2, X } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { MemoryEntry, MemoryFolder, MemoryResult, MemorySearch } from '../core/knowledge-memory';
@@ -76,9 +77,75 @@ function Confirm({ change, busy, error, onCancel, onConfirm }: {
   </dialog>;
 }
 
+const categoryIcons = {
+  'strong-points': BadgeCheck,
+  'weak-points': CircleAlert,
+  'recall-gaps': RotateCcw,
+  'conceptual-misunderstandings': Brain,
+  'mistake-patterns': Frown,
+  'learning-progress': Activity,
+  'learning-preferences': Settings2,
+  goals: GraduationCap,
+};
+
+function memoryDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const today = new Date();
+  if (date.toDateString() === today.toDateString()) return 'Today';
+  today.setDate(today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return 'Yesterday';
+  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(date);
+}
+
+function ChapterPicker({ chapters, total, tree, selected, query, setQuery, close, choose }: {
+  chapters: MemoryFolder[];
+  total: number;
+  tree: ReturnType<typeof folderTree>;
+  selected: string;
+  query: string;
+  setQuery: (query: string) => void;
+  close: () => void;
+  choose: (id: string) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const searchbox = useRef<HTMLInputElement>(null);
+  const heading = useId();
+  useEffect(() => {
+    const node = dialog.current;
+    if (node && !node.open) node.showModal();
+    searchbox.current?.focus();
+    return () => { if (node?.open) node.close(); };
+  }, []);
+  return <dialog ref={dialog} className="mp-memory-confirm mp-memory-picker-dialog" aria-labelledby={heading}
+    onCancel={event => { event.preventDefault(); close(); }}>
+    <div className="mp-memory-picker-heading">
+      <h3 id={heading}>Find a chapter</h3>
+      <button type="button" className="mp-memory-button" aria-label="Close chapter picker" onClick={close}><X size={17} aria-hidden="true"/></button>
+    </div>
+    <label className="mp-memory-search">
+      <Search size={17} aria-hidden="true"/>
+      <input ref={searchbox} aria-label="Search by chapter or subject" type="search" value={query} maxLength={100}
+        placeholder="Search by chapter or subject" onChange={event => setQuery(event.target.value)}/>
+    </label>
+    <div className="mp-memory-picker-list">
+      {!query.trim() && <button type="button" aria-pressed={!selected} onClick={() => choose('')}>
+        <BookOpen size={17} aria-hidden="true"/><span>All chapters</span><small>{total} chapters</small>
+      </button>}
+      {chapters.map(folder => <button key={folder.id} type="button" aria-pressed={selected === folder.id} onClick={() => choose(folder.id)}>
+        <BookOpen size={17} aria-hidden="true"/><span>{folder.name}</span>
+        <small>{folder.parentId && tree.byId.get(folder.parentId)?.name}</small>
+      </button>)}
+      {!chapters.length && <p className="mp-memory-quiet" role="status">No matching chapters.</p>}
+    </div>
+  </dialog>;
+}
+
 export function MemorySettings() {
   const [folders, setFolders] = useState<MemoryFolder[]>();
   const [folderError, setFolderError] = useState(false);
+  const [memoryScope, setMemoryScope] = useState<'chapter' | 'global'>('chapter');
+  const [chapterOpen, setChapterOpen] = useState(false);
   const [selectedScope, setSelectedScope] = useState('');
   const [selectedType, setSelectedType] = useState<MemorySearch['category']>();
   const [chapterQuery, setChapterQuery] = useState('');
@@ -92,21 +159,15 @@ export function MemorySettings() {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState<Change>();
-  const headingId = useId();
-  const chapterId = useId();
-  const chapterSearchId = useId();
-  const memoryTypeId = useId();
-  const chapterCountId = useId();
-  const queryId = useId();
   const editorId = useId();
   const phrase = search.trim();
-  const resultKey = JSON.stringify([selectedScope, selectedType, phrase, revision]);
+  const resultKey = JSON.stringify([memoryScope, selectedScope, selectedType, phrase, revision]);
   const tree = folderTree(folders ?? []);
   const scope = tree.byId.get(selectedScope);
   const typeKey = (id: string) => id.slice(id.lastIndexOf('.') + 1) as NonNullable<MemorySearch['category']>;
   const categories = new Map<NonNullable<MemorySearch['category']>, MemoryFolder>();
   for (const item of tree.flat) {
-    if (item.kind === 'category' && (!scope || item.parentId === scope.id)) categories.set(typeKey(item.id), item);
+    if (item.kind === 'category' && (memoryScope === 'global' ? item.parentId === 'global' : item.parentId !== 'global' && (!scope || item.parentId === scope.id))) categories.set(typeKey(item.id), item);
   }
   const chapterTerms = chapterQuery.normalize('NFKC').trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const allChapters = tree.flat.filter(item => item.kind === 'chapter');
@@ -114,12 +175,9 @@ export function MemorySettings() {
     const label = tree.label(chapter.id).toLocaleLowerCase();
     return chapterTerms.every(term => label.includes(term));
   });
-  const visibleChapters = matchingChapters.some(chapter => chapter.id === selectedScope) || scope?.kind !== 'chapter'
-    ? matchingChapters : [scope, ...matchingChapters];
-  const subjects = tree.flat.filter(item => item.kind === 'subject');
   const currentType = selectedType ? categories.get(selectedType) : undefined;
-  const clearable = scope && currentType?.parentId === scope.id ? currentType : undefined;
-  const resultTitle = [scope?.name, currentType?.name].filter(Boolean).join(' · ') || 'All memory';
+  const expectedParent = memoryScope === 'global' ? 'global' : scope?.id;
+  const clearable = expectedParent && currentType?.parentId === expectedParent ? currentType : undefined;
   const response = results?.key === resultKey ? results : undefined;
 
   useEffect(() => {
@@ -135,7 +193,7 @@ export function MemorySettings() {
 
   useEffect(() => {
     let active = true;
-    const filter: MemorySearch = { folderId: selectedScope || undefined, category: selectedType, limit: 40 };
+    const filter: MemorySearch = { scope: memoryScope, folderId: selectedScope || undefined, category: selectedType, limit: 40 };
     const run = async () => {
       try {
         const literal = window.minimaAskDot.MemorySearch({ ...filter, query: phrase || undefined });
@@ -156,7 +214,7 @@ export function MemorySettings() {
     };
     const timer = setTimeout(run, phrase ? 180 : 0);
     return () => { active = false; clearTimeout(timer); };
-  }, [selectedScope, selectedType, phrase, resultKey]);
+  }, [memoryScope, selectedScope, selectedType, phrase, resultKey]);
 
   function updateFilter(apply: () => void) {
     if (busy) return;
@@ -167,7 +225,7 @@ export function MemorySettings() {
   }
 
   function findTag(tag:string) {
-    updateFilter(()=>{setSelectedScope('');setSelectedType(undefined);setSearch(tag);});
+    updateFilter(() => { setSelectedScope(''); setSelectedType(undefined); setSearch(tag); });
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -214,111 +272,128 @@ export function MemorySettings() {
     finally { operation.current = false; setBusy(false); }
   }
 
-  return <section className="mp-memory" aria-labelledby={headingId}>
-    <header className="mp-memory-heading">
-      <span className="mp-memory-kicker">LEARNING PROFILE</span>
-      <h2 id={headingId}>Memory settings</h2>
-      <p>Review and manage what Minima remembers about your learning.</p>
-    </header>
-    <div className="mp-memory-filters">
-      <label htmlFor={chapterSearchId}>Find a chapter</label>
-      <input id={chapterSearchId} type="search" value={chapterQuery} maxLength={100} disabled={!folders || busy}
-        aria-describedby={chapterCountId} placeholder="Search by chapter or subject" onChange={e => setChapterQuery(e.target.value)}/>
-      <label htmlFor={chapterId}>Chapter</label>
-      <div>
-        <select id={chapterId} value={selectedScope} disabled={!folders || busy} onChange={e => {
-          const next = e.target.value;
-          updateFilter(() => { setSelectedScope(next); setSelectedType(undefined); });
-        }}>
-          <option value="">All memory</option>
-          {tree.byId.has('global') && <option value="global">Global Memory</option>}
-          {subjects.map(subject => {
-            const chapters = visibleChapters.filter(chapter => chapter.parentId === subject.id);
-            return chapters.length ? <optgroup key={subject.id} label={subject.name}>
-              {chapters.map(chapter => <option key={chapter.id} value={chapter.id}>{chapter.name}</option>)}
-            </optgroup> : null;
-          })}
-        </select>
-        <span id={chapterCountId} className="mp-memory-chapter-count" aria-live="polite">
-          {chapterTerms.length > 0 ? (matchingChapters.length ? matchingChapters.length + (matchingChapters.length === 1 ? ' matching chapter' : ' matching chapters') : 'No matching chapters') : ''}
-        </span>
+  return <section className="mp-memory" aria-label="Learning memory controls">
+    <div className="mp-memory-toolbar">
+      <div className="mp-memory-scope" role="group" aria-label="Memory scope">
+        <button type="button" aria-pressed={memoryScope === 'global'} disabled={busy}
+          onClick={() => updateFilter(() => { setMemoryScope('global'); setSelectedScope(''); setSelectedType(undefined); })}>Global</button>
+        <button type="button" aria-pressed={memoryScope === 'chapter'} disabled={busy}
+          onClick={() => updateFilter(() => { setMemoryScope('chapter'); setSelectedScope(''); setSelectedType(undefined); })}>Chapters</button>
       </div>
-      <label htmlFor={memoryTypeId}>Memory type</label>
-      <select id={memoryTypeId} value={selectedType ?? ''} disabled={!folders || busy} onChange={e => {
-        const next = e.target.value as MemorySearch['category'] | '';
-        updateFilter(() => setSelectedType(next || undefined));
-      }}>
-        <option value="">All types</option>
-        {[...categories].map(([key, category]) => <option key={key} value={key}>{category.name}</option>)}
-      </select>
-      <label htmlFor={queryId}>Search concepts</label>
-      <input
-        id={queryId}
-        type="search"
-        value={search}
-        maxLength={120}
-        disabled={busy}
-        onChange={e => updateFilter(() => setSearch(e.target.value))}
-        placeholder="e.g. torque or optical isomerism"
-      />
+    </div>
+    <div className="mp-memory-filters" data-scope={memoryScope}>
+      {memoryScope === 'chapter' && <button type="button" className="mp-memory-pick" disabled={!folders || busy} onClick={() => { setChapterQuery(''); setChapterOpen(true); }}>
+        <BookOpen size={17} aria-hidden="true"/><span>{scope?.name || 'All chapters'}</span><ChevronDown size={15} aria-hidden="true"/>
+      </button>}
+      <label className="mp-memory-search">
+        <Search size={17} aria-hidden="true"/>
+        <input aria-label="Search concepts" type="search" value={search} maxLength={120} disabled={busy}
+          onChange={e => updateFilter(() => setSearch(e.target.value))} placeholder="Search concepts"/>
+      </label>
+      <label className="mp-memory-type">
+        <select aria-label="Memory type" value={selectedType ?? ''} disabled={!folders || busy} onChange={e => {
+          const next = e.target.value as MemorySearch['category'] | '';
+          updateFilter(() => setSelectedType(next || undefined));
+        }}>
+          <option value="">All types</option>
+          {[...categories].map(([key, category]) => <option key={key} value={key}>{category.name}</option>)}
+        </select>
+        <ChevronDown size={15} aria-hidden="true"/>
+      </label>
     </div>
     {folderError && <p className="mp-memory-error" role="alert">Memory folders could not be loaded.</p>}
-    {!folderError && !folders && <p className="mp-memory-quiet" role="status">Loading memory folders…</p>}
+    {!folderError && !folders && <p className="mp-memory-quiet" role="status">Loading memory folders.</p>}
     {notice && <p className="mp-memory-feedback" role="status">{notice}</p>}
     {error && !confirmation && <p className="mp-memory-error" role="alert">{error}</p>}
     <section className="mp-memory-results" aria-label="Saved memories" aria-busy={!response}>
-      <h3>{resultTitle}</h3>
-      {!response && <p className="mp-memory-quiet" role="status">Loading saved memories…</p>}
+      <div className="mp-memory-intro">
+        <p className="mp-memory-quiet">
+          {response?.value && <>{response.value.matches.length === 1 ? '1 memory' : response.value.matches.length + ' memories'} · </>}
+          {memoryScope === 'global' ? 'Across your studies' : scope?.parentId ? tree.byId.get(scope.parentId)?.name || scope.name : 'All chapters'}
+        </p>
+        <details className="mp-memory-clear">
+          <summary>Clear memories…</summary>
+          <div className="mp-memory-clear-menu">
+            {clearable && <button type="button" className="mp-memory-button" disabled={busy} onClick={event => {
+              event.currentTarget.closest('details')?.removeAttribute('open');
+              confirm({ kind: 'category', folder: clearable });
+            }}>Clear this category</button>}
+            <button type="button" className="mp-memory-button mp-memory-danger" disabled={busy} onClick={event => {
+              event.currentTarget.closest('details')?.removeAttribute('open');
+              confirm({ kind: 'all' });
+            }}>Clear all memory</button>
+          </div>
+        </details>
+      </div>
+      {!response && <p className="mp-memory-quiet" role="status">Loading saved memories.</p>}
       {response?.error && <p className="mp-memory-error" role="alert">
         Could not load saved memories.{' '}
         <button type="button" className="mp-memory-button" onClick={() => setRevision(n => n + 1)}>Retry</button>
       </p>}
-      {response?.value && response.value.matches.length === 0 && <p className="mp-memory-quiet">
-        {phrase ? 'No memories match this search.' : 'No memories saved here yet.'}
-      </p>}
       {!!response?.value?.relatedConcepts.length && <div className="mp-memory-related">
         <span>Related concepts</span>
-        {response.value.relatedConcepts.map(concept => <button
-          key={concept}
-          type="button"
-          className="mp-memory-tag"
-          disabled={busy}
-          onClick={() => findTag(concept)}
-        >{concept}</button>)}
+        {response.value.relatedConcepts.map(concept => <button key={concept} type="button" className="mp-memory-tag"
+          disabled={busy} onClick={() => findTag(concept)}>{concept}</button>)}
+      </div>}
+      {response?.value && response.value.matches.length === 0 && <div className="mp-memory-empty">
+        <Brain size={26} aria-hidden="true"/>
+        <h3>{phrase || selectedType ? 'No matching memories' : 'No memories yet'}</h3>
+        <p className="mp-memory-quiet">{phrase || selectedType ? 'Try a different phrase or clear the filters.' : 'What Minima remembers about your learning will appear here.'}</p>
+        {(phrase || selectedType) && <button type="button" className="mp-memory-button" disabled={busy}
+          onClick={() => updateFilter(() => { setSearch(''); setSelectedType(undefined); })}>Clear filters</button>}
       </div>}
       {!!response?.value?.matches.length && <ul className="mp-memory-list">
-        {response.value.matches.map(entry => <li key={entry.id} className="mp-memory-entry">
-          <p className="mp-memory-path">{tree.label(entry.folderId) || 'Saved memory'}</p>
-          {editing?.id === entry.id ? <form className="mp-memory-editor" onSubmit={event => void save(event)}>
-            <label htmlFor={editorId}>Memory text</label>
-            <textarea id={editorId} value={draft} onChange={event => setDraft(event.target.value)} disabled={busy} maxLength={600} rows={4} />
-            <div className="mp-memory-actions">
-              <button type="submit" className="mp-memory-button mp-memory-primary" disabled={!draft.trim() || busy}>{busy ? 'Saving…' : 'Save memory'}</button>
-              <button type="button" className="mp-memory-button" disabled={busy} onClick={() => { setEditing(undefined); setError(''); }}>Cancel edit</button>
+        {response.value.matches.map(entry => {
+          const folder = tree.byId.get(entry.folderId);
+          const key = typeKey(entry.folderId);
+          const Icon = categoryIcons[key] ?? Brain;
+          const chapterName = memoryScope === 'chapter' && !scope && folder?.parentId ? tree.byId.get(folder.parentId)?.name : undefined;
+          const headline = entry.tags[0] || entry.text.trim().split(/\n+/)[0] || 'Saved memory';
+          const title = headline.length > 90 ? headline.slice(0, 87).trimEnd() + '…' : headline;
+          return <li key={entry.id} className="mp-memory-entry">
+            <div className="mp-memory-card-top">
+              <p className="mp-memory-path" data-category={key}><Icon size={15} aria-hidden="true"/>{folder?.name || 'Saved memory'}</p>
+              <time className="mp-memory-date" dateTime={entry.updatedAt}>{memoryDate(entry.updatedAt)}</time>
+              {editing?.id !== entry.id && <div className="mp-memory-card-actions">
+                <button type="button" aria-label="Edit memory" title="Edit memory" disabled={busy} onClick={() => {
+                  setEditing(entry); setDraft(entry.text); setError(''); setNotice('');
+                }}><Pencil size={16} aria-hidden="true"/></button>
+                <button type="button" aria-label="Delete memory" title="Delete memory" disabled={busy}
+                  onClick={() => confirm({ kind: 'delete', entry })}><Trash2 size={16} aria-hidden="true"/></button>
+              </div>}
             </div>
-          </form> : <p className="mp-memory-text">{entry.text}</p>}
-          {!!entry.tags.length && <ul className="mp-memory-tags" aria-label="Tags">
-            {entry.tags.map(tag => <li key={tag}><button type="button" className="mp-memory-tag" disabled={busy} title={'Find “'+tag+'” across chapters'} onClick={()=>findTag(tag)}>{tag}</button></li>)}
-          </ul>}
-          {!!entry.observations.length && <details className="mp-memory-observations">
-            <summary>Observations ({entry.observations.length})</summary>
-            <ul>{[...new Set(entry.observations)].map(item => <li key={item}>{item}</li>)}</ul>
-          </details>}
-          {editing?.id !== entry.id && <div className="mp-memory-actions">
-            <button type="button" className="mp-memory-button" disabled={busy} onClick={() => {
-              setEditing(entry); setDraft(entry.text); setError(''); setNotice('');
-            }}>Edit memory</button>
-            <button type="button" className="mp-memory-button" disabled={busy} onClick={() => confirm({ kind: 'delete', entry })}>Delete memory</button>
-          </div>}
-        </li>)}
+            {editing?.id === entry.id ? <form className="mp-memory-editor" onSubmit={event => void save(event)}>
+              <label htmlFor={editorId}>Memory text</label>
+              <textarea id={editorId} value={draft} onChange={event => setDraft(event.target.value)} disabled={busy} maxLength={600} rows={4} />
+              <div className="mp-memory-actions">
+                <button type="submit" className="mp-memory-button mp-memory-primary" disabled={!draft.trim() || busy}>{busy ? 'Saving…' : 'Save memory'}</button>
+                <button type="button" className="mp-memory-button" disabled={busy} onClick={() => { setEditing(undefined); setError(''); }}>Cancel edit</button>
+              </div>
+            </form> : <>
+              <h3>{title}</h3>
+              {title !== entry.text.trim() && <p className="mp-memory-text">{entry.text}</p>}
+            </>}
+            {(chapterName || !!entry.tags.length) && <ul className="mp-memory-tags" aria-label="Tags">
+              {chapterName && <li><span className="mp-memory-tag mp-memory-chapter-tag">{chapterName}</span></li>}
+              {entry.tags.map(tag => <li key={tag}><button type="button" className="mp-memory-tag" disabled={busy}
+                title={'Find "' + tag + (memoryScope === 'chapter' ? '" across chapters' : '" in Global memory')} onClick={() => findTag(tag)}>{tag}</button></li>)}
+            </ul>}
+            {!!entry.observations.length && <details className="mp-memory-observations">
+              <summary>Observations ({entry.observations.length})</summary>
+              <ul>{[...new Set(entry.observations)].map(item => <li key={item}>{item}</li>)}</ul>
+            </details>}
+          </li>;
+        })}
       </ul>}
       {response?.value?.matches.length === 40 && <p className="mp-memory-quiet">Showing up to 40 memories. Narrow the chapter, memory type, or search to see more.</p>}
     </section>
-    <footer className="mp-memory-actions mp-memory-footer">
-      {clearable && <button type="button" className="mp-memory-button" disabled={busy} onClick={() => confirm({ kind: 'category', folder: clearable })}>Clear this category</button>}
-      <button type="button" className="mp-memory-button mp-memory-danger" disabled={busy} onClick={() => confirm({ kind: 'all' })}>Clear all memory</button>
-    </footer>
-    <p className="mp-memory-privacy">Clearing memory only affects this device. It does not remove Slack messages.</p>
+    <p className="mp-memory-privacy">{memoryScope === 'chapter' ? 'Goals live in Global memory. ' : ''}Clearing memory only affects this device. It does not remove Slack messages.</p>
+    {chapterOpen && <ChapterPicker chapters={matchingChapters} total={allChapters.length} tree={tree} selected={selectedScope}
+      query={chapterQuery} setQuery={setChapterQuery} close={() => setChapterOpen(false)}
+      choose={id => {
+        updateFilter(() => { setSelectedScope(id); setSelectedType(undefined); });
+        setChapterOpen(false);
+      }}/>}
     {confirmation && <Confirm change={confirmation} busy={busy} error={error} onCancel={() => {
       setConfirmation(undefined); setError('');
     }} onConfirm={() => void remove()} />}

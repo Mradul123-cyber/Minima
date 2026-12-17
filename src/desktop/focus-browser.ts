@@ -1,10 +1,12 @@
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
+import { classifyYoutube } from '../core/youtube-classifier';
+import type { YoutubeClassification } from '../core/youtube-classifier';
 
 export const FOCUS_BROWSER_PORT = 48613;
 export type FocusBrowser = 'chrome' | 'edge';
 export type BrowserCategory = 'shorts' | 'watch' | 'home' | 'other';
-export type BrowserVisit = { browser: FocusBrowser; domain: string; category: BrowserCategory; target: string };
+export type BrowserVisit = { browser: FocusBrowser; domain: string; category: BrowserCategory; target: string; resourceKey: string; classification?: YoutubeClassification };
 type Options = {
   secret: string;
   extensionIds: readonly string[];
@@ -12,6 +14,10 @@ type Options = {
   getForegroundBrowser: () => string | undefined | null;
   onVisit: (visit: BrowserVisit | null) => void;
   shouldBlock: (visit: BrowserVisit) => boolean;
+  wantsYoutubeMetadata?: (visit: BrowserVisit) => boolean;
+  correction?: (resourceKey: string) => 'educational' | 'distracting' | undefined;
+  onAllow?: (visit: BrowserVisit, minutes: number) => boolean;
+  onCorrect?: (visit: BrowserVisit) => boolean;
 };
 
 function browserName(name: string | null | undefined): FocusBrowser | undefined {
@@ -28,7 +34,13 @@ export async function startFocusBrowser(options: Options) {
   if (secret.length < 32 || !origins.size) throw new Error('Browser pairing requires a secret and an approved extension ID.');
   let active: FocusBrowser | undefined;
   let expires = 0;
+  type Block = { key: string; origin: string; visit: BrowserVisit };
+  let block: Block | undefined;
+  const verdicts = new Map<string, {value: YoutubeClassification; expires: number}>();
+  let metadataGrant: { key: string; origin: string; browser: FocusBrowser; resource: string; expires: number } | undefined;
   function invalidate() {
+    block = undefined;
+    metadataGrant = undefined;
     if (active) {
       active = undefined;
       options.onVisit(null);
@@ -38,10 +50,10 @@ export async function startFocusBrowser(options: Options) {
     const origin = req.headers.origin;
     const host = req.headers.host;
     res.setHeader('Cache-Control', 'no-store');
-    function response(status: number, block = false) {
-      res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ block }));
+    function response(status: number, blocked = false, overrideKey?: string, canCorrect = false, metadataKey?: string) {
+      res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ block: blocked, ...(overrideKey && { overrideKey }), ...(canCorrect && { canCorrect }), ...(metadataKey && { metadataKey }) }));
     }
-    if (!origin || !origins.has(origin) || host !== '127.0.0.1:' + addressPort() || req.url !== '/v1/tab') return response(403);
+    if (!origin || !origins.has(origin) || host !== '127.0.0.1:' + addressPort() || (req.url !== '/v1/tab' && req.url !== '/v1/allow' && req.url !== '/v1/correct')) return response(403);
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -63,19 +75,68 @@ export async function startFocusBrowser(options: Options) {
       try {
         const report = JSON.parse(body);
         const browser = browserName(report.browser);
-        if (!browser || browser !== browserName(options.getForegroundBrowser())) return response(200);
-        const { domain, category } = report;
+        if (!browser || browser !== browserName(options.getForegroundBrowser())) {
+          if (req.url !== '/v1/tab') return response(403);
+          return response(200);
+        }
+        if (expires && Date.now() >= expires) invalidate();
+        if (req.url !== '/v1/tab') {
+          if (!block || block.origin !== origin || block.visit.browser !== browser ||
+            Date.now() >= expires || report.key !== block.key || !options.shouldBlock(block.visit)) return response(403);
+          const visit = block.visit;
+          const applied = req.url === '/v1/correct'
+            ? visit.resourceKey.startsWith('youtube:') && visit.classification === 'distracting' && options.onCorrect?.(visit)
+            : Number.isInteger(report.minutes) && report.minutes >= 1 && report.minutes <= 30 && options.onAllow?.(visit, report.minutes);
+          if (!applied) return response(403);
+          block = undefined;
+          return response(200);
+        }
+        const { domain, category, youtube } = report;
         if (typeof domain !== 'string' || domain.length > 253 ||
           !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(domain) ||
           !['shorts', 'watch', 'home', 'other'].includes(category)) {
           invalidate();
           return response(200);
         }
-        const visit: BrowserVisit = { browser, domain, category, target: domain + '/' + category };
+        const target = domain + '/' + category;
+        const visit: BrowserVisit = { browser, domain, category, target, resourceKey: target };
+        let metadataKey: string | undefined;
+        if (domain === 'youtube.com' || domain.endsWith('.youtube.com')) {
+          visit.classification = 'uncertain';
+          if ((category === 'watch' || category === 'shorts') && youtube && typeof youtube === 'object' &&
+            typeof youtube.videoId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(youtube.videoId)) {
+            visit.resourceKey = 'youtube:' + youtube.videoId;
+            if (options.wantsYoutubeMetadata?.(visit)) {
+              const saved = options.correction?.(visit.resourceKey);
+              const cached = verdicts.get(visit.resourceKey);
+              let predicted = cached && Date.now() < cached.expires ? cached.value : undefined;
+              if (!saved && !predicted) {
+                if (metadataGrant && metadataGrant.resource === visit.resourceKey && metadataGrant.origin === origin &&
+                  metadataGrant.browser === browser && metadataGrant.key === youtube.metadataKey && Date.now() < metadataGrant.expires &&
+                  typeof youtube.title === 'string' && youtube.title.length >= 1 && youtube.title.length <= 200 &&
+                  (youtube.channel === undefined || typeof youtube.channel === 'string' && youtube.channel.length <= 120)) {
+                  predicted = classifyYoutube({ title: youtube.title, channel: youtube.channel });
+                  if (verdicts.size >= 128) verdicts.delete(verdicts.keys().next().value ?? '');
+                  verdicts.set(visit.resourceKey, {value: predicted, expires: Date.now() + (predicted === 'uncertain' ? 30_000 : 600_000)});
+                } else if (youtube.title === undefined && youtube.channel === undefined) {
+                  metadataKey = randomUUID();
+                }
+              }
+              visit.classification = saved === 'educational' ? 'productive' : saved || predicted || 'uncertain';
+            }
+          }
+        }
+        metadataGrant = metadataKey ? {key: metadataKey, origin, browser, resource: visit.resourceKey, expires: Date.now() + 5000} : undefined;
         active = browser;
         expires = Date.now() + 5000;
         options.onVisit(visit);
-        return response(200, options.shouldBlock(visit));
+        const blocked = options.shouldBlock(visit);
+        if (!blocked) { block = undefined; return response(200, false, undefined, false, metadataKey); }
+        if (block?.visit.resourceKey !== visit.resourceKey || block.origin !== origin || block.visit.browser !== browser) {
+          block = { key: randomUUID(), origin, visit };
+        }
+        const canCorrect = !!options.onCorrect && visit.resourceKey.startsWith('youtube:') && visit.classification === 'distracting';
+        return response(200, true, options.onAllow || canCorrect ? block.key : undefined, canCorrect, metadataKey);
       } catch {
         return response(400);
       }

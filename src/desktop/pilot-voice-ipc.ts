@@ -1,12 +1,13 @@
-import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync, renameSync, lstatSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync, renameSync, lstatSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, ipcMain } from 'electron';
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
-import { defaultVoicePrefs, pilotChatsSchema, voicePrefsSchema, voiceRequestSchema } from '../core/pilot-voice';
+import { defaultVoicePrefs, pilotHistorySchema, savedPilotHistorySchema, voicePrefsSchema, voiceRequestSchema } from '../core/pilot-voice';
 import type { VoicePrefs, VoiceSynth } from '../core/pilot-voice';
-import { studioPrefsSchema } from '../core/studio-settings';
+import { studioDefaults, studioPrefsSchema } from '../core/studio-settings';
+import type { BackupPayload } from '../core/studio-backup';
 import { spokenText } from '../core/pilot-narration';
 import { createPilotVoice } from './pilot-voice';
 import { openNativeDictation } from './pilot-dictation';
@@ -44,13 +45,50 @@ export function installPilotVoice(authorize:(e:IpcMainInvokeEvent)=>void, getOwn
     catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
     return {archiveBytes,...getService().cacheInfo(owner)};
   }
-  ipcMain.handle('ask-dot:studio-read',e=>{
-    authorize(e);
-    let prefs=null;
-    try {const result=studioPrefsSchema.safeParse(JSON.parse(readFileSync(studioFile(getOwner()),'utf8')));if(result.success)prefs=result.data;}
-    catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
-    return {prefs,version:app.getVersion()};
-  });
+  function readOptional<T>(path:string,parse:(input:unknown)=>T):T|null {
+    try {return parse(JSON.parse(readFileSync(path,'utf8')));}
+    catch(error) {if((error as NodeJS.ErrnoException).code==='ENOENT')return null;throw error;}
+  }
+  const readStudio=(owner:string)=>readOptional(studioFile(owner),input=>studioPrefsSchema.parse(input));
+  const readHistory=(owner:string)=>readOptional(chatsFile(owner),input=>savedPilotHistorySchema.parse(input));
+  function backupSnapshot(owner:string) {
+    return {
+      studio:readStudio(owner)??studioDefaults,
+      voice:readOptional(prefFile(owner),input=>voicePrefsSchema.parse(input))??defaultVoicePrefs,
+      history:readHistory(owner)??{chats:[],folders:[]},
+    };
+  }
+  function restoreSnapshot(owner:string,data:BackupPayload['data']) {
+    if([...active.values()].some(row=>row.owner===owner))throw new Error('Stop playback before restoring.');
+    const paths=[studioFile(owner),prefFile(owner),chatsFile(owner)];
+    const values=[JSON.stringify(data.studio),JSON.stringify(data.voice),JSON.stringify(data.history)];
+    if(Buffer.byteLength(values[2]??'')>8*1024*1024)throw new Error('Chat history in backup is too large.');
+    const files=paths.map((path,index)=>{
+      let previous:Buffer|undefined;
+      try {previous=readFileSync(path);} catch(error) {if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
+      return {path,previous,next:values[index]??'',temp:path+'.restore-'+randomUUID()};
+    });
+    const written:typeof files=[];
+    const undo=()=>{
+      for(const item of [...written].reverse()){
+        if(item.previous===undefined)rmSync(item.path,{force:true});
+        else {
+          writeFileSync(item.temp,item.previous,{mode:0o600,flag:'wx'});
+          try {renameSync(item.temp,item.path);} finally {rmSync(item.temp,{force:true});}
+        }
+      }
+    };
+    try {
+      for(const item of files)writeFileSync(item.temp,item.next,{encoding:'utf8',mode:0o600,flag:'wx'});
+      for(const item of files){renameSync(item.temp,item.path);written.push(item);}
+    } catch(error) {
+      for(const item of files)rmSync(item.temp,{force:true});
+      undo();
+      throw error;
+    }
+    return undo;
+  }
+  ipcMain.handle('ask-dot:studio-read',e=>{authorize(e);return {prefs:readStudio(getOwner()),version:app.getVersion()};});
   ipcMain.handle('ask-dot:studio-save',(e,input:unknown)=>{
     authorize(e);
     const path=studioFile(getOwner()),temp=path+'.tmp';
@@ -68,14 +106,15 @@ export function installPilotVoice(authorize:(e:IpcMainInvokeEvent)=>void, getOwn
   ipcMain.handle('ask-dot:voice-read-chats',e=>{
     authorize(e);
     try {
-      const result=pilotChatsSchema.safeParse(JSON.parse(readFileSync(chatsFile(getOwner()),'utf8')));
-      return result.success ? result.data : null;
-    } catch { return null; }
+      return readHistory(getOwner());
+    } catch {
+      throw new Error('Could not read saved conversations.');
+    }
   });
   ipcMain.handle('ask-dot:voice-write-chats',(e,input:unknown)=>{
     authorize(e);
-    const chats=pilotChatsSchema.parse(input);
-    const data=JSON.stringify(chats);
+    const history=pilotHistorySchema.parse(input);
+    const data=JSON.stringify(history);
     if (Buffer.byteLength(data)>8*1024*1024) throw new Error('Local conversation archive is full.');
     const path=chatsFile(getOwner());
     const temp=path+'.tmp';
@@ -133,5 +172,5 @@ export function installPilotVoice(authorize:(e:IpcMainInvokeEvent)=>void, getOwn
     for(const playback of active.values()) if(playback.owner===owner&&playback.conversation===chat) playback.stop.abort();
     getService().clearConversation(owner,chat);
   });
-  return {readPrefs,stopAll:()=>{for(const playback of active.values()) playback.stop.abort();}};
+  return {readPrefs,backupSnapshot,restoreSnapshot,stopAll:()=>{for(const playback of active.values()) playback.stop.abort();}};
 }
