@@ -1,0 +1,22 @@
+{
+  "display_information": {
+    "name": "Minima Ask Dot"
+  },
+  "oauth_config": {
+    "redirect_urls": [
+      "http://localhost:17382/slack/callback"
+    ],
+    "scopes": {
+      "user": [
+        "chat:write",
+        "im:history", "groups:history", "groups:read"
+      ]
+    },
+    "pkce_enabled": true
+  },
+  "settings": {
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": true
+  }
+}

@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Minima Focus Link</title>
+<h1>Minima Focus Link</h1><p>Optional. Sends only the active domain and broad page type to Minima on this computer.</p>
+<p>Extension ID: <code id="id"></code></p>
+<label>Pairing secret <input id="secret" type="password" autocomplete="off" minlength="32"></label>
+<label>Browser <select id="browser"><option value="chrome">Chrome</option><option value="edge">Edge</option></select></label>
+<button id="pair" type="button">Pair and enable</button><button id="off" type="button">Disconnect</button>
+<p>Blocking is off until you grant access for a specific site below. There is no need to grant access just to monitor.</p>
+<label>Site for blocking <input id="site" placeholder="example.com"></label>
+<button id="grant" type="button">Allow blocking on this site</button>
+<p id="status" role="status"></p><script src="options.js"></script>

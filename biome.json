@@ -1,0 +1,27 @@
+{
+	"files": {
+		"includes": [
+			"src/**",
+			"tests/**",
+			"electron.vite.config.ts",
+			"!src/core/companion-shapes.ts"
+		]
+	},
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "none",
+			"correctness": {
+				"noUnusedImports": "error",
+				"noUnusedVariables": "error",
+				"useExhaustiveDependencies": "error"
+			},
+			"suspicious": { "noExplicitAny": "error", "noDebugger": "error" },
+			"security": {
+				"noGlobalEval": "error",
+				"noDangerouslySetInnerHtml": "error"
+			},
+			"a11y": { "noPositiveTabindex": "error", "useButtonType": "error" }
+		}
+	}
+}

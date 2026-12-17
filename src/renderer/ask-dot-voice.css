@@ -1,0 +1,13 @@
+.mp-voice-settings{display:grid;gap:11px;margin-top:16px;padding-top:15px;border-top:1px solid var(--mp-line);font-size:13px;color:var(--mp-body)}
+.mp-voice-settings h3{margin:0;font:400 22px/1.1 Georgia,serif;color:var(--mp-ink)}
+.mp-voice-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,96px),1fr));gap:8px}
+.mp-voice-fields label{display:grid;gap:4px;font-weight:650;color:var(--mp-body)}
+.mp-voice-fields select{min-width:0;width:100%;padding:7px 8px;border-radius:8px;border:1px solid var(--mp-line);font:inherit;background:var(--mp-dock);color:var(--mp-ink)}
+.mp-voice-actions{display:flex;gap:7px;flex-wrap:wrap}
+.mp-voice-settings button{font-size:12px;border:1px solid var(--mp-line);color:var(--mp-body);background:var(--mp-chip);border-radius:9px;padding:5px 9px}
+.mp-voice-settings button:hover{border-color:var(--mp-mint);color:var(--mp-ink)}
+.mp-voice-error{margin:0;color:var(--mp-coral);font-size:12px;line-height:1.4}
+.mp-voice-advanced{font-size:12px;color:var(--mp-muted)}
+.mp-voice-advanced summary{cursor:pointer}
+.mp-voice-advanced dl{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:4px 10px;margin:8px 0}
+.mp-voice-advanced dd{margin:0;color:var(--mp-ink);font-variant-numeric:tabular-nums}

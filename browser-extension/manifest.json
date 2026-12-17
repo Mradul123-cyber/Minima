@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Minima Focus Link",
+  "version": "0.1.0",
+  "incognito": "not_allowed",
+  "description": "Optional on-device focus integration for Minima.",
+  "permissions": [
+    "storage",
+    "alarms"
+  ],
+  "optional_permissions": [
+    "tabs",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "action": {
+    "default_title": "Minima Focus Link"
+  }
+}

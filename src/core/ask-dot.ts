@@ -1,0 +1,70 @@
+import type { PilotChats, VoiceChunk, VoicePrefs, VoiceRequest, VoiceSend, VoiceStats, VoiceSynth } from './pilot-voice';
+import type { MemoryFolder, MemoryResult, MemorySearch } from './knowledge-memory';
+import type { ActivityAction, ActivitySnapshot } from './pilot-activity-bridge';
+import type { StudioPrefs, StudioStorage } from './studio-settings';
+import type { ActivitySettings } from './pilot-activity';
+export const ASK_DOT_MAX = 2000;
+export const ASK_DOT_CHANNEL_TEST = 'Reply with MINIMA-CHANNEL-READBACK-OK';
+export const SLACK_REDIRECT = 'http://localhost:17382/slack/callback';
+export const SLACK_SCOPES = 'chat:write,im:history';
+
+export interface SlackTarget {
+  clientId: string;
+  teamId: string;
+  ownerId: string;
+  dmId: string;
+  dotId: string;
+  pilotChannelId?: string;
+}
+
+export type AskDotStatus = 'setup' | 'disconnected' | 'connected' | 'channel-test' | 'board-pilot';
+export type AskDotResult = { ok: true; text: string } | { ok: false; error: string };
+
+export function slackTarget(raw: unknown): SlackTarget | undefined {
+  if (!raw || typeof raw !== 'object') return;
+  const { clientId, teamId, ownerId, dmId, dotId, pilotChannelId } = raw as Record<string, unknown>;
+  if (typeof clientId !== 'string' || !/^[0-9]{1,30}\.[0-9]{1,30}$/.test(clientId)
+    || typeof teamId !== 'string' || !/^T[A-Z0-9]{8,20}$/.test(teamId)
+    || typeof ownerId !== 'string' || !/^[UW][A-Z0-9]{8,20}$/.test(ownerId)
+    || typeof dmId !== 'string' || !/^D[A-Z0-9]{8,20}$/.test(dmId)
+    || typeof dotId !== 'string' || !/^[UW][A-Z0-9]{8,20}$/.test(dotId)
+    || ownerId === dotId) return;
+  if (pilotChannelId !== undefined && (typeof pilotChannelId !== 'string' || !/^[CG][A-Z0-9]{8,20}$/.test(pilotChannelId))) return;
+  return { clientId, teamId, ownerId, dmId, dotId, ...(pilotChannelId ? { pilotChannelId } : {}) };
+}
+
+export interface AskDotBridge {
+  Status: () => Promise<AskDotStatus>;
+  Connect: () => Promise<AskDotResult>;
+  Disconnect: () => Promise<AskDotStatus>;
+  Send: (text: string, previous?: string, firstTurn?: boolean, voiceMode?: VoiceSend, shareActivity?: boolean) => Promise<AskDotResult>;
+  MemoryFolders: () => Promise<MemoryFolder[]>;
+  MemorySearch: (filter: MemorySearch) => Promise<MemoryResult>;
+  MemoryEdit: (input: {id:string; text:string}) => Promise<void>;
+  MemoryDelete: (input: {id:string}) => Promise<void>;
+  MemoryClear: (input: {folderId?:string}) => Promise<void>;
+  MemoryRelayStatus: () => Promise<'connected' | 'needs-permission' | 'off'>;
+  ReadVoiceChats: () => Promise<PilotChats | null>;
+  WriteVoiceChats: (chats:PilotChats) => Promise<void>;
+  VoiceReadPreferences: () => Promise<VoicePrefs>;
+  VoiceWritePreferences: (prefs:VoicePrefs) => Promise<void>;
+  VoiceConfigured: () => Promise<boolean>;
+  VoiceSynthesize: (req:VoiceRequest) => Promise<VoiceSynth>;
+  VoiceCancel: (id:string) => Promise<void>;
+  OnVoiceChunk: (fn:(event:VoiceChunk)=>void) => () => void;
+  VoiceStats: () => Promise<VoiceStats>;
+  VoiceClearConversation: (id:string) => Promise<void>;
+  VoiceDictation: () => Promise<{ok:true}|{ok:false;error:string}>;
+  Activity: () => Promise<ActivitySnapshot | undefined>;
+  ActivitySave: (settings: ActivitySettings) => Promise<ActivitySnapshot>;
+  ActivityAction: (action: ActivityAction) => Promise<ActivitySnapshot>;
+  ActivityPair: (extensionIds: string) => Promise<ActivitySnapshot>;
+  StudioRead: () => Promise<{prefs: StudioPrefs | null; version:string}>;
+  StudioSave: (prefs:StudioPrefs) => Promise<void>;
+  StudioStorage: () => Promise<StudioStorage>;
+  StudioClearAudio: () => Promise<StudioStorage>;
+  Close: () => Promise<void>;
+}
+declare global {
+  interface Window { minimaAskDot: AskDotBridge }
+}

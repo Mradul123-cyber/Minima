@@ -1,0 +1,1069 @@
+{
+  "version": 1,
+  "sourceNotes": "Chapter names and grouping are Minima choices. Unit and page numbers are reference pointers. A source may cover only part of a chapter. Do not use these references as an exam eligibility filter.",
+  "references": {
+    "main2027": "https://jeemain.nta.nic.in/document/syllabus-2027/",
+    "advanced2026Provisional": "https://jeeadv.ac.in/documents/jee-advanced-2026-syllabus.pdf",
+    "advanced2027Status": "https://jeeadv.ac.in/syllabus.html"
+  },
+  "categoryIdPattern": "{chapterId}.{categoryKey}",
+  "categories": [
+    {
+      "key": "strong-points",
+      "name": "Strong points"
+    },
+    {
+      "key": "weak-points",
+      "name": "Weak points"
+    },
+    {
+      "key": "recall-gaps",
+      "name": "Recall gaps"
+    },
+    {
+      "key": "conceptual-misunderstandings",
+      "name": "Conceptual misunderstandings"
+    },
+    {
+      "key": "mistake-patterns",
+      "name": "Mistake patterns"
+    },
+    {
+      "key": "learning-progress",
+      "name": "Learning progress"
+    },
+    {
+      "key": "learning-preferences",
+      "name": "Learning preferences"
+    },
+    {
+      "key": "goals",
+      "name": "Goals"
+    }
+  ],
+  "subjects": [
+    {
+      "id": "phy",
+      "name": "Physics",
+      "mainPaper1Subject": "Physics",
+      "chapters": [
+        {
+          "id": "phy.measurement",
+          "name": "Measurement, Dimensions and Errors",
+          "main2027Units": [
+            1
+          ],
+          "advanced2026PdfPages": [
+            13
+          ]
+        },
+        {
+          "id": "phy.kinematics",
+          "name": "Kinematics and Relative Motion",
+          "main2027Units": [
+            2
+          ],
+          "advanced2026PdfPages": [
+            13
+          ]
+        },
+        {
+          "id": "phy.forces",
+          "name": "Laws of Motion and Friction",
+          "main2027Units": [
+            3
+          ],
+          "advanced2026PdfPages": [
+            13
+          ]
+        },
+        {
+          "id": "phy.circular",
+          "name": "Circular Motion",
+          "main2027Units": [
+            2,
+            3,
+            4
+          ],
+          "advanced2026PdfPages": [
+            13
+          ]
+        },
+        {
+          "id": "phy.work",
+          "name": "Work, Energy and Power",
+          "main2027Units": [
+            4
+          ],
+          "advanced2026PdfPages": [
+            13
+          ]
+        },
+        {
+          "id": "phy.com",
+          "name": "Centre of Mass, Momentum and Collisions",
+          "main2027Units": [
+            3,
+            4,
+            5
+          ],
+          "advanced2026PdfPages": [
+            13
+          ]
+        },
+        {
+          "id": "phy.rotation",
+          "name": "Rotational Mechanics",
+          "main2027Units": [
+            5
+          ],
+          "advanced2026PdfPages": [
+            13
+          ]
+        },
+        {
+          "id": "phy.gravity",
+          "name": "Gravitation and Satellites",
+          "main2027Units": [
+            6
+          ],
+          "advanced2026PdfPages": [
+            14
+          ]
+        },
+        {
+          "id": "phy.elasticity",
+          "name": "Elasticity",
+          "main2027Units": [
+            7
+          ],
+          "advanced2026PdfPages": [
+            14
+          ]
+        },
+        {
+          "id": "phy.fluids",
+          "name": "Fluid Mechanics and Surface Tension",
+          "main2027Units": [
+            7
+          ],
+          "advanced2026PdfPages": [
+            14
+          ]
+        },
+        {
+          "id": "phy.thermal-properties",
+          "name": "Thermal Expansion and Calorimetry",
+          "main2027Units": [
+            7
+          ],
+          "advanced2026PdfPages": [
+            14
+          ]
+        },
+        {
+          "id": "phy.heat-transfer",
+          "name": "Heat Transfer",
+          "main2027Units": [
+            7
+          ],
+          "advanced2026PdfPages": [
+            14
+          ]
+        },
+        {
+          "id": "phy.thermodynamics",
+          "name": "Thermodynamics",
+          "main2027Units": [
+            8
+          ],
+          "advanced2026PdfPages": [
+            14
+          ]
+        },
+        {
+          "id": "phy.ktg",
+          "name": "Kinetic Theory and Ideal Gases",
+          "main2027Units": [
+            9
+          ],
+          "advanced2026PdfPages": [
+            14
+          ]
+        },
+        {
+          "id": "phy.oscillations",
+          "name": "Oscillations and Simple Harmonic Motion",
+          "main2027Units": [
+            10
+          ],
+          "advanced2026PdfPages": [
+            13,
+            14
+          ]
+        },
+        {
+          "id": "phy.waves",
+          "name": "Mechanical Waves and Sound",
+          "main2027Units": [
+            10
+          ],
+          "advanced2026PdfPages": [
+            14
+          ]
+        },
+        {
+          "id": "phy.electrostatics",
+          "name": "Electrostatics",
+          "main2027Units": [
+            11
+          ],
+          "advanced2026PdfPages": [
+            14,
+            15
+          ]
+        },
+        {
+          "id": "phy.capacitance",
+          "name": "Capacitors and Dielectrics",
+          "main2027Units": [
+            11
+          ],
+          "advanced2026PdfPages": [
+            15
+          ]
+        },
+        {
+          "id": "phy.current",
+          "name": "Current Electricity",
+          "main2027Units": [
+            12
+          ],
+          "advanced2026PdfPages": [
+            15
+          ]
+        },
+        {
+          "id": "phy.magnetic-force",
+          "name": "Moving Charges and Magnetic Fields",
+          "main2027Units": [
+            13
+          ],
+          "advanced2026PdfPages": [
+            15
+          ]
+        },
+        {
+          "id": "phy.magnetism",
+          "name": "Magnetism and Matter",
+          "main2027Units": [
+            13
+          ],
+          "advanced2026PdfPages": [
+            15
+          ]
+        },
+        {
+          "id": "phy.induction",
+          "name": "Electromagnetic Induction",
+          "main2027Units": [
+            14
+          ],
+          "advanced2026PdfPages": [
+            15
+          ]
+        },
+        {
+          "id": "phy.ac",
+          "name": "Alternating Current and Circuits",
+          "main2027Units": [
+            14
+          ],
+          "advanced2026PdfPages": [
+            15
+          ]
+        },
+        {
+          "id": "phy.em-waves",
+          "name": "Electromagnetic Waves",
+          "main2027Units": [
+            15
+          ],
+          "advanced2026PdfPages": [
+            15
+          ]
+        },
+        {
+          "id": "phy.ray-optics",
+          "name": "Ray Optics and Optical Instruments",
+          "main2027Units": [
+            16
+          ],
+          "advanced2026PdfPages": [
+            15
+          ]
+        },
+        {
+          "id": "phy.wave-optics",
+          "name": "Wave Optics",
+          "main2027Units": [
+            16
+          ],
+          "advanced2026PdfPages": [
+            15,
+            16
+          ]
+        },
+        {
+          "id": "phy.duality",
+          "name": "Matter Waves and the Photoelectric Effect",
+          "main2027Units": [
+            17
+          ],
+          "advanced2026PdfPages": [
+            16
+          ]
+        },
+        {
+          "id": "phy.atoms",
+          "name": "Atomic Physics and X-rays",
+          "main2027Units": [
+            18
+          ],
+          "advanced2026PdfPages": [
+            16
+          ]
+        },
+        {
+          "id": "phy.nuclei",
+          "name": "Nuclear Physics and Radioactivity",
+          "main2027Units": [
+            18
+          ],
+          "advanced2026PdfPages": [
+            16
+          ]
+        },
+        {
+          "id": "phy.semiconductors",
+          "name": "Semiconductors and Logic Gates",
+          "main2027Units": [
+            19
+          ],
+          "advanced2026PdfPages": []
+        },
+        {
+          "id": "phy.experimental",
+          "name": "Experimental Physics",
+          "main2027Units": [
+            20
+          ],
+          "advanced2026PdfPages": [
+            13
+          ]
+        }
+      ]
+    },
+    {
+      "id": "math",
+      "name": "Mathematics",
+      "mainPaper1Subject": "Mathematics",
+      "chapters": [
+        {
+          "id": "math.sets",
+          "name": "Sets and Relations",
+          "main2027Units": [
+            1
+          ],
+          "advanced2026PdfPages": [
+            9
+          ]
+        },
+        {
+          "id": "math.functions",
+          "name": "Functions and Graphs",
+          "main2027Units": [
+            1,
+            7
+          ],
+          "advanced2026PdfPages": [
+            9
+          ]
+        },
+        {
+          "id": "math.logarithms",
+          "name": "Logarithms",
+          "main2027Units": [
+            7
+          ],
+          "advanced2026PdfPages": [
+            9
+          ]
+        },
+        {
+          "id": "math.quadratics",
+          "name": "Quadratic Equations",
+          "main2027Units": [
+            2
+          ],
+          "advanced2026PdfPages": [
+            9
+          ]
+        },
+        {
+          "id": "math.complex",
+          "name": "Complex Numbers",
+          "main2027Units": [
+            2
+          ],
+          "advanced2026PdfPages": [
+            9
+          ]
+        },
+        {
+          "id": "math.sequences",
+          "name": "Sequences and Series",
+          "main2027Units": [
+            6
+          ],
+          "advanced2026PdfPages": [
+            9
+          ]
+        },
+        {
+          "id": "math.counting",
+          "name": "Permutations and Combinations",
+          "main2027Units": [
+            4
+          ],
+          "advanced2026PdfPages": [
+            9
+          ]
+        },
+        {
+          "id": "math.binomial",
+          "name": "Binomial Theorem",
+          "main2027Units": [
+            5
+          ],
+          "advanced2026PdfPages": [
+            9
+          ]
+        },
+        {
+          "id": "math.matrices",
+          "name": "Matrices",
+          "main2027Units": [
+            3
+          ],
+          "advanced2026PdfPages": [
+            10
+          ]
+        },
+        {
+          "id": "math.determinants",
+          "name": "Determinants and Linear Systems",
+          "main2027Units": [
+            3
+          ],
+          "advanced2026PdfPages": [
+            10
+          ]
+        },
+        {
+          "id": "math.trig",
+          "name": "Trigonometric Functions, Identities and Equations",
+          "main2027Units": [
+            14
+          ],
+          "advanced2026PdfPages": [
+            10
+          ]
+        },
+        {
+          "id": "math.inverse-trig",
+          "name": "Inverse Trigonometric Functions",
+          "main2027Units": [
+            14
+          ],
+          "advanced2026PdfPages": [
+            10
+          ]
+        },
+        {
+          "id": "math.lines",
+          "name": "Coordinate Geometry and Straight Lines",
+          "main2027Units": [
+            10
+          ],
+          "advanced2026PdfPages": [
+            10,
+            11
+          ]
+        },
+        {
+          "id": "math.circles",
+          "name": "Circles",
+          "main2027Units": [
+            10
+          ],
+          "advanced2026PdfPages": [
+            11
+          ]
+        },
+        {
+          "id": "math.parabola",
+          "name": "Parabola",
+          "main2027Units": [
+            10
+          ],
+          "advanced2026PdfPages": [
+            11
+          ]
+        },
+        {
+          "id": "math.ellipse",
+          "name": "Ellipse",
+          "main2027Units": [
+            10
+          ],
+          "advanced2026PdfPages": [
+            11
+          ]
+        },
+        {
+          "id": "math.hyperbola",
+          "name": "Hyperbola",
+          "main2027Units": [
+            10
+          ],
+          "advanced2026PdfPages": [
+            11
+          ]
+        },
+        {
+          "id": "math.limits",
+          "name": "Limits, Continuity and Differentiability",
+          "main2027Units": [
+            7
+          ],
+          "advanced2026PdfPages": [
+            11
+          ]
+        },
+        {
+          "id": "math.differentiation",
+          "name": "Methods of Differentiation",
+          "main2027Units": [
+            7
+          ],
+          "advanced2026PdfPages": [
+            11,
+            12
+          ]
+        },
+        {
+          "id": "math.tangents",
+          "name": "Tangents and Normals",
+          "main2027Units": [],
+          "advanced2026PdfPages": [
+            11,
+            12
+          ]
+        },
+        {
+          "id": "math.derivatives",
+          "name": "Applications of Derivatives and Monotonicity",
+          "main2027Units": [
+            7
+          ],
+          "advanced2026PdfPages": [
+            11,
+            12
+          ]
+        },
+        {
+          "id": "math.extrema",
+          "name": "Maxima and Minima",
+          "main2027Units": [
+            7
+          ],
+          "advanced2026PdfPages": [
+            12
+          ]
+        },
+        {
+          "id": "math.indefinite",
+          "name": "Indefinite Integration",
+          "main2027Units": [
+            8
+          ],
+          "advanced2026PdfPages": [
+            12
+          ]
+        },
+        {
+          "id": "math.definite",
+          "name": "Definite Integration",
+          "main2027Units": [
+            8
+          ],
+          "advanced2026PdfPages": [
+            12
+          ]
+        },
+        {
+          "id": "math.area",
+          "name": "Area Under Curves",
+          "main2027Units": [
+            8
+          ],
+          "advanced2026PdfPages": [
+            12
+          ]
+        },
+        {
+          "id": "math.ode",
+          "name": "Differential Equations",
+          "main2027Units": [
+            9
+          ],
+          "advanced2026PdfPages": [
+            12
+          ]
+        },
+        {
+          "id": "math.vectors",
+          "name": "Vector Algebra",
+          "main2027Units": [
+            12
+          ],
+          "advanced2026PdfPages": [
+            12
+          ]
+        },
+        {
+          "id": "math.geometry-3d",
+          "name": "Three-Dimensional Geometry",
+          "main2027Units": [
+            11
+          ],
+          "advanced2026PdfPages": [
+            11
+          ]
+        },
+        {
+          "id": "math.probability",
+          "name": "Probability",
+          "main2027Units": [
+            13
+          ],
+          "advanced2026PdfPages": [
+            10
+          ]
+        },
+        {
+          "id": "math.statistics",
+          "name": "Statistics",
+          "main2027Units": [
+            13
+          ],
+          "advanced2026PdfPages": [
+            10
+          ]
+        }
+      ]
+    },
+    {
+      "id": "oc",
+      "name": "Organic Chemistry",
+      "mainPaper1Subject": "Chemistry",
+      "chapters": [
+        {
+          "id": "oc.nomenclature",
+          "name": "Organic Nomenclature",
+          "main2027Units": [
+            14
+          ],
+          "advanced2026PdfPages": [
+            6
+          ]
+        },
+        {
+          "id": "oc.goc",
+          "name": "General Organic Chemistry",
+          "main2027Units": [
+            14
+          ],
+          "advanced2026PdfPages": [
+            5,
+            6
+          ]
+        },
+        {
+          "id": "oc.isomerism",
+          "name": "Isomerism and Stereochemistry",
+          "main2027Units": [
+            14
+          ],
+          "advanced2026PdfPages": [
+            5,
+            6
+          ]
+        },
+        {
+          "id": "oc.hydrocarbons",
+          "name": "Hydrocarbons",
+          "main2027Units": [
+            15
+          ],
+          "advanced2026PdfPages": [
+            6
+          ]
+        },
+        {
+          "id": "oc.halides",
+          "name": "Haloalkanes and Haloarenes",
+          "main2027Units": [
+            16
+          ],
+          "advanced2026PdfPages": [
+            7,
+            8
+          ]
+        },
+        {
+          "id": "oc.grignard",
+          "name": "Grignard Reagents",
+          "main2027Units": [
+            17
+          ],
+          "advanced2026PdfPages": [
+            7
+          ]
+        },
+        {
+          "id": "oc.alcohols",
+          "name": "Alcohols and Ethers",
+          "main2027Units": [
+            17
+          ],
+          "advanced2026PdfPages": [
+            7
+          ]
+        },
+        {
+          "id": "oc.phenols",
+          "name": "Phenols",
+          "main2027Units": [
+            17
+          ],
+          "advanced2026PdfPages": [
+            6,
+            7
+          ]
+        },
+        {
+          "id": "oc.carbonyls",
+          "name": "Aldehydes and Ketones",
+          "main2027Units": [
+            17
+          ],
+          "advanced2026PdfPages": [
+            7
+          ]
+        },
+        {
+          "id": "oc.acids",
+          "name": "Carboxylic Acids and Derivatives",
+          "main2027Units": [
+            17
+          ],
+          "advanced2026PdfPages": [
+            7
+          ]
+        },
+        {
+          "id": "oc.amines",
+          "name": "Amines, Aniline and Diazonium Salts",
+          "main2027Units": [
+            18
+          ],
+          "advanced2026PdfPages": [
+            7
+          ]
+        },
+        {
+          "id": "oc.biomolecules",
+          "name": "Biomolecules",
+          "main2027Units": [
+            19
+          ],
+          "advanced2026PdfPages": [
+            8
+          ]
+        },
+        {
+          "id": "oc.practical",
+          "name": "Practical Organic Chemistry",
+          "main2027Units": [
+            13,
+            20
+          ],
+          "advanced2026PdfPages": [
+            8
+          ]
+        },
+        {
+          "id": "oc.polymers",
+          "name": "Polymers",
+          "main2027Units": [],
+          "advanced2026PdfPages": [
+            8
+          ]
+        },
+        {
+          "id": "oc.everyday",
+          "name": "Chemistry in Everyday Life",
+          "main2027Units": [],
+          "advanced2026PdfPages": [
+            8
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ioc",
+      "name": "Inorganic Chemistry",
+      "mainPaper1Subject": "Chemistry",
+      "chapters": [
+        {
+          "id": "ioc.periodic",
+          "name": "Periodic Table and Periodic Trends",
+          "main2027Units": [
+            9
+          ],
+          "advanced2026PdfPages": [
+            3
+          ]
+        },
+        {
+          "id": "ioc.bonding",
+          "name": "Chemical Bonding and Molecular Structure",
+          "main2027Units": [
+            3
+          ],
+          "advanced2026PdfPages": [
+            1,
+            2
+          ]
+        },
+        {
+          "id": "ioc.hydrogen",
+          "name": "Hydrogen",
+          "main2027Units": [],
+          "advanced2026PdfPages": [
+            3
+          ]
+        },
+        {
+          "id": "ioc.s-block",
+          "name": "s-Block Elements",
+          "main2027Units": [],
+          "advanced2026PdfPages": [
+            3,
+            4
+          ]
+        },
+        {
+          "id": "ioc.p-block",
+          "name": "p-Block Elements",
+          "main2027Units": [
+            10
+          ],
+          "advanced2026PdfPages": [
+            4
+          ]
+        },
+        {
+          "id": "ioc.d-f-block",
+          "name": "d- and f-Block Elements",
+          "main2027Units": [
+            11
+          ],
+          "advanced2026PdfPages": [
+            4,
+            5
+          ]
+        },
+        {
+          "id": "ioc.coordination",
+          "name": "Coordination Compounds",
+          "main2027Units": [
+            12
+          ],
+          "advanced2026PdfPages": [
+            5
+          ]
+        },
+        {
+          "id": "ioc.metallurgy",
+          "name": "Metallurgy and Extraction of Metals",
+          "main2027Units": [],
+          "advanced2026PdfPages": [
+            5
+          ]
+        },
+        {
+          "id": "ioc.salts",
+          "name": "Salt Analysis and Inorganic Preparations",
+          "main2027Units": [
+            20
+          ],
+          "advanced2026PdfPages": [
+            5
+          ]
+        },
+        {
+          "id": "ioc.environment",
+          "name": "Environmental Chemistry",
+          "main2027Units": [],
+          "advanced2026PdfPages": [
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pc",
+      "name": "Physical Chemistry",
+      "mainPaper1Subject": "Chemistry",
+      "chapters": [
+        {
+          "id": "pc.mole",
+          "name": "Mole Concept and Stoichiometry",
+          "main2027Units": [
+            1
+          ],
+          "advanced2026PdfPages": [
+            1
+          ]
+        },
+        {
+          "id": "pc.atom",
+          "name": "Atomic Structure",
+          "main2027Units": [
+            2
+          ],
+          "advanced2026PdfPages": [
+            1
+          ]
+        },
+        {
+          "id": "pc.states",
+          "name": "Gases and Liquids",
+          "main2027Units": [],
+          "advanced2026PdfPages": [
+            1
+          ]
+        },
+        {
+          "id": "pc.redox",
+          "name": "Redox Reactions",
+          "main2027Units": [
+            7
+          ],
+          "advanced2026PdfPages": [
+            1
+          ]
+        },
+        {
+          "id": "pc.thermodynamics",
+          "name": "Chemical Thermodynamics and Thermochemistry",
+          "main2027Units": [
+            4
+          ],
+          "advanced2026PdfPages": [
+            2
+          ]
+        },
+        {
+          "id": "pc.chemical-equilibrium",
+          "name": "Chemical Equilibrium",
+          "main2027Units": [
+            6
+          ],
+          "advanced2026PdfPages": [
+            2
+          ]
+        },
+        {
+          "id": "pc.ionic-equilibrium",
+          "name": "Ionic Equilibrium",
+          "main2027Units": [
+            6
+          ],
+          "advanced2026PdfPages": [
+            2
+          ]
+        },
+        {
+          "id": "pc.solutions",
+          "name": "Liquid Solutions and Colligative Properties",
+          "main2027Units": [
+            5
+          ],
+          "advanced2026PdfPages": [
+            3
+          ]
+        },
+        {
+          "id": "pc.electrochemistry",
+          "name": "Electrochemistry",
+          "main2027Units": [
+            7
+          ],
+          "advanced2026PdfPages": [
+            2
+          ]
+        },
+        {
+          "id": "pc.kinetics",
+          "name": "Chemical Kinetics",
+          "main2027Units": [
+            8
+          ],
+          "advanced2026PdfPages": [
+            2
+          ]
+        },
+        {
+          "id": "pc.solid",
+          "name": "Solid State",
+          "main2027Units": [],
+          "advanced2026PdfPages": [
+            3
+          ]
+        },
+        {
+          "id": "pc.surface",
+          "name": "Surface Chemistry",
+          "main2027Units": [
+            20
+          ],
+          "advanced2026PdfPages": [
+            3
+          ]
+        },
+        {
+          "id": "pc.practical",
+          "name": "Titrations and Physical Chemistry Experiments",
+          "main2027Units": [
+            20
+          ],
+          "advanced2026PdfPages": []
+        }
+      ]
+    }
+  ]
+}

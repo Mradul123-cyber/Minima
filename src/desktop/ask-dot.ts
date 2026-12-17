@@ -1,0 +1,293 @@
+import { installPilotActivity } from './pilot-activity-ipc';
+import { installPilotVoice } from './pilot-voice-ipc';
+import { voiceSendSchema } from '../core/pilot-voice';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { app, BrowserWindow, ipcMain, screen, shell } from 'electron';
+import type { IpcMainInvokeEvent } from 'electron';
+import { ASK_DOT_CHANNEL_TEST, ASK_DOT_MAX, SLACK_REDIRECT, SLACK_SCOPES, slackTarget } from '../core/ask-dot';
+import { pilotRequest, PILOT_PROMPT_MAX } from '../core/ask-dot-board';
+import type { AskDotResult, AskDotStatus, SlackTarget } from '../core/ask-dot';
+import { memoryClearSchema, memoryDeleteSchema, memoryEditSchema, memorySearchSchema } from '../core/knowledge-memory';
+import { askSlackMemory } from './knowledge-slack';
+import type { KnowledgeMemoryStore } from './knowledge-memory';
+import { askDotError, askSlackDot, makeSlackApi, SlackError, verifyPrivateSlackPilot, verifySlackOwner } from './slack-api';
+
+const configPath = () => join(app.getPath('userData'), 'ask-dot.json');
+export const askDotEnabled = () => existsSync(configPath()) || (!app.isPackaged && process.env.MINIMA_ASK_DOT === '1');
+
+function localTarget() {
+  try { return slackTarget(JSON.parse(readFileSync(configPath(), 'utf8'))); }
+  catch { return undefined; }
+}
+
+function awaitSlackCode(state: string, link: URL, signal: AbortSignal): Promise<string> {
+  const redirect = new URL(SLACK_REDIRECT);
+  return new Promise((resolve, reject) => {
+    function done(code?: string, error?: Error) {
+      signal.removeEventListener('abort', stop);
+      server.close();
+      server.closeAllConnections();
+      if (code) resolve(code);
+      else reject(error ?? new Error('Authorization ended.'));
+    }
+    const stop = () => done(undefined, new SlackError(signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError' ? 'oauth_timeout' : 'oauth_cancelled'));
+    const server = createServer((req, res) => {
+      const reply = (status: number, message: string) => {
+        res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+        res.end(message);
+      };
+      const url = new URL(req.url?.startsWith('/') ? req.url : '/', redirect);
+      if (req.method !== 'GET' || req.headers.host !== redirect.host || url.pathname !== redirect.pathname) {
+        reply(404, 'Not found.');
+        return;
+      }
+      if (url.searchParams.get('state') !== state) {
+        reply(400, 'This is not the active Minima authorization.');
+        return;
+      }
+      const code = url.searchParams.get('code');
+      if (!code || code.length > 512 || url.searchParams.has('error')) {
+        reply(400, 'Slack authorization cancelled. Return to Minima.');
+        res.once('finish', () => done(undefined, new SlackError('oauth_cancelled')));
+        return;
+      }
+      reply(200, 'Slack authorization received. Return to Minima to check the connection.');
+      res.once('finish', () => done(code));
+    });
+    server.once('error', () => done(undefined, new SlackError('oauth_port')));
+    if (signal.aborted) { stop(); return; }
+    signal.addEventListener('abort', stop, { once: true });
+    server.listen(Number(redirect.port), '127.0.0.1', () => {
+      if (!signal.aborted) void shell.openExternal(link.toString()).catch(() => done(undefined, new SlackError('oauth_browser')));
+    });
+  });
+}
+
+export function installAskDot(preload: string, renderer: string, devUrl?: string, getKnowledge?: () => KnowledgeMemoryStore | undefined, activityIndicator?:(active:boolean)=>void, boardOnly=false) {
+  let window: BrowserWindow | undefined;
+  let authorization: { token: string; expires: number; target: SlackTarget; memory: boolean } | undefined;
+  let oauth: AbortController | undefined;
+  let pending: AbortController | undefined;
+  let channelTestSent = false;
+  const api = makeSlackApi();
+  const boardPilot = boardOnly || (!app.isPackaged && process.env.MINIMA_BOARD_PILOT === '1' && Boolean(process.env.MINIMA_TEST_PROFILE));
+
+  function target() {
+    const configured = localTarget();
+    if (authorization && (!configured || JSON.stringify(configured) !== JSON.stringify(authorization.target) || authorization.expires <= Date.now())) {
+      authorization = undefined;
+    }
+    return configured;
+  }
+  function status(): AskDotStatus {
+    const configured = target();
+    return !configured ? 'setup' : !authorization ? 'disconnected' : configured.pilotChannelId ? (boardPilot ? 'board-pilot' : 'channel-test') : 'connected';
+  }
+  function authorize(e: IpcMainInvokeEvent) {
+    if (!window || window.isDestroyed() || e.sender !== window.webContents || e.senderFrame !== window.webContents.mainFrame) {
+      throw new Error('Unauthorized window');
+    }
+  }
+  function voiceOwner() {
+    const configured=target();
+    return configured ? configured.teamId+':'+configured.ownerId : 'local-private-board';
+  }
+  const voice=installPilotVoice(authorize,voiceOwner,()=>window);
+  const activity=installPilotActivity(boardPilot,authorize,voiceOwner,()=>Boolean(window?.isVisible()&&window.isFocused()),activityIndicator);
+  ipcMain.handle('ask-dot:status', e => { authorize(e); return status(); });
+  ipcMain.handle('ask-dot:close', e => { authorize(e); window?.close(); });
+  function localMemory() {
+    const destination = target();
+    const knowledge = getKnowledge?.();
+    if (!destination || !knowledge) throw new Error('Set up your local Minima profile first.');
+    const owner = destination.teamId + ':' + destination.ownerId;
+    return { knowledge, owner };
+  }
+  ipcMain.handle('ask-dot:memory-relay-status', e => {
+    authorize(e);
+    return !boardPilot || !target()?.pilotChannelId ? 'off' : authorization?.memory ? 'connected' : 'needs-permission';
+  });
+  ipcMain.handle('ask-dot:memory-folders', e => {
+    authorize(e);
+    return localMemory().knowledge.listFolders();
+  });
+  ipcMain.handle('ask-dot:memory-search', (e, input: unknown) => {
+    authorize(e);
+    const filter = memorySearchSchema.parse(input);
+    const { knowledge, owner } = localMemory();
+    return knowledge.search(owner, filter);
+  });
+  ipcMain.handle('ask-dot:memory-edit', (e, input: unknown) => {
+    authorize(e);
+    if (pending) throw new Error('Wait for the current reply before editing memory.');
+    const { id, text } = memoryEditSchema.parse(input);
+    const { knowledge, owner } = localMemory();
+    knowledge.edit(owner, id, text);
+  });
+  ipcMain.handle('ask-dot:memory-delete', (e, input: unknown) => {
+    authorize(e);
+    if (pending) throw new Error('Wait for the current reply before deleting memory.');
+    const { id } = memoryDeleteSchema.parse(input);
+    const { knowledge, owner } = localMemory();
+    knowledge.delete(owner, id);
+  });
+  ipcMain.handle('ask-dot:memory-clear', (e, input: unknown) => {
+    authorize(e);
+    if (pending) throw new Error('Wait for the current reply before clearing memory.');
+    const { folderId } = memoryClearSchema.parse(input);
+    const { knowledge, owner } = localMemory();
+    if (folderId && !knowledge.listFolders().some(f => f.id === folderId && f.kind === 'category'))
+      throw new Error('Choose an active memory category.');
+    knowledge.clear(owner, folderId);
+  });
+  ipcMain.handle('ask-dot:connect', async (e): Promise<AskDotResult> => {
+    authorize(e);
+    if (oauth || pending) return { ok: false, error: 'Ask Dot is busy.' };
+    const destination = target();
+    if (!destination) return { ok: false, error: 'Set up the local Slack app configuration first.' };
+    const memory = boardPilot && Boolean(destination.pilotChannelId);
+    if (memory && !getKnowledge?.()) return { ok:false, error:'Restart this private board to finish loading local memory.' };
+    const controller = new AbortController();
+    oauth = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]);
+    try {
+      const state = randomBytes(32).toString('base64url');
+      const verifier = randomBytes(32).toString('base64url');
+      const link = new URL('https://slack.com/oauth/v2/authorize');
+      link.search = new URLSearchParams({
+        client_id: destination.clientId, scope: '', user_scope: destination.pilotChannelId ? (memory ? 'chat:write,groups:history,groups:read' : 'chat:write,groups:history') : SLACK_SCOPES, team: destination.teamId,
+        redirect_uri: SLACK_REDIRECT, state, code_challenge_method: 'S256',
+        code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      }).toString();
+      const token = await api('oauth.v2.access', {
+        client_id: destination.clientId, code: await awaitSlackCode(state, link, signal),
+        code_verifier: verifier, redirect_uri: SLACK_REDIRECT,
+      }, undefined, signal);
+      const user = token.authed_user as { access_token?: unknown; id?: unknown; expires_in?: unknown } | undefined;
+      if (user?.id !== destination.ownerId || typeof user.access_token !== 'string') throw new SlackError('wrong_account');
+      await verifySlackOwner(api, destination, user.access_token);
+      if (memory) await verifyPrivateSlackPilot(api, destination, user.access_token, signal);
+      signal.throwIfAborted();
+      const lifetime = typeof user.expires_in === 'number' && user.expires_in > 0 ? Math.min(user.expires_in,43_200) : 43_200;
+      authorization = { token: user.access_token, expires: Date.now() + lifetime * 1000, target: destination, memory };
+      return { ok: true, text: memory ? 'Private memory relay connected for this Minima session.' : 'Slack connected for this Minima session.' };
+    } catch (error) {
+      const details: Record<string, string> = {
+        memory_channel_not_private: 'Memory sharing requires a private Slack channel with only you and Dot.',
+        invalid_scope: 'Add groups:read to the Slack app User Token Scopes, then try again.',
+        oauth_port: 'Minima could not open the local Slack callback on port 17382.',
+        oauth_browser: 'Minima could not open your default browser.',
+        oauth_timeout: 'No Slack approval came back within three minutes.',
+        oauth_cancelled: 'Slack authorization was cancelled or denied.',
+        network: 'Minima could not reach Slack to finish authorization. Check your connection.',
+        bad_redirect_uri: 'Slack did not accept Minima’s callback URL. Check the app’s Redirect URLs.',
+        invalid_client_id: 'Slack did not recognize the configured Client ID.',
+        invalid_code: 'Slack rejected the temporary authorization code. Reconnect to get a new one.',
+        invalid_code_verifier: 'Slack rejected the PKCE exchange. Check that PKCE is enabled for the app.',
+      };
+      const code = error instanceof SlackError ? error.code : undefined;
+      return { ok: false, error: (code && details[code]) || askDotError(error, code
+        ? 'Slack could not finish authorization (' + code + ').' : 'Slack authorization did not finish.') };
+    } finally {
+      if (oauth === controller) oauth = undefined;
+    }
+  });
+  ipcMain.handle('ask-dot:disconnect', e => {
+    authorize(e);
+    oauth?.abort();
+    pending?.abort();
+    authorization = undefined;
+    return status();
+  });
+  ipcMain.handle('ask-dot:send', async (e, text: unknown, previous: unknown, firstTurn: unknown, voiceMode: unknown, shareActivity: unknown): Promise<AskDotResult> => {
+    authorize(e);
+    if (typeof text !== 'string' || text.length > ASK_DOT_MAX || !text.trim()) return { ok: false, error: 'Enter a text prompt of 1 to 2,000 characters.' };
+    if (pending || oauth) return { ok: false, error: 'Ask Dot is busy.' };
+    const destination = target();
+    if (!authorization || !destination) return { ok: false, error: 'Connect Slack before sending.' };
+    const controller = new AbortController();
+    const deadline = AbortSignal.timeout(authorization.memory ? 210_000 : 120_000);
+    const signal = AbortSignal.any([controller.signal, deadline]);
+    pending = controller;
+    try {
+      let request = text;
+      if (destination.pilotChannelId) {
+        if (boardPilot) {
+          if (text.length > PILOT_PROMPT_MAX) return { ok: false, error: 'This board pilot accepts up to 1,250 characters.' };
+          const selection=voiceSendSchema.safeParse(voiceMode);
+          const voiceDirective=selection.success && selection.data.live ? {...selection.data,language:voice.readPrefs(voiceOwner()).language} : undefined;
+          if (authorization.memory) {
+            const { knowledge, owner } = localMemory();
+            const token = authorization.token;
+            const answer = await askSlackMemory(api, destination, token, text,
+              typeof previous === 'string' ? previous.slice(0, 330) : undefined, firstTurn === true, {
+                profile: () => knowledge.profile(owner),
+                ...(shareActivity===true&&activity.shareAllowed()?{activitySummary:(period:'today'|'week')=>activity.summary(period)}:{}),
+                search: filter => {
+                  if (!filter.folderQuery) return knowledge.search(owner, filter);
+                  const query = filter.folderQuery.toLocaleLowerCase('en').trim();
+                  const words = query.split(/\s+/);
+                  const folders = knowledge.listFolders().filter(f => f.kind === 'chapter' && (!filter.subjectId || f.parentId === filter.subjectId))
+                    .filter(f => {
+                      const name = f.name.toLocaleLowerCase('en');
+                      return words.every(word => name.includes(word) || f.id.includes(word));
+                    })
+                    .sort((a,b) => Number(b.name.toLocaleLowerCase('en') === query) - Number(a.name.toLocaleLowerCase('en') === query))
+                    .slice(0,5);
+                  return { matches:[], relatedConcepts:[], folders };
+                },
+                apply: (key, ops) => { knowledge.apply(owner, key, ops); },
+                verifyPrivate: stop => verifyPrivateSlackPilot(api, destination, token, stop),
+              }, signal, undefined, voiceDirective);
+            return { ok:true, text:answer };
+          }
+          const payload = pilotRequest(text, typeof previous === 'string' ? previous.slice(0, 330) : undefined,voiceDirective);
+          if (!payload) return { ok: false, error: 'This message is too long for the private relay.' };
+          request = payload;
+        } else {
+          if (app.isPackaged || text !== ASK_DOT_CHANNEL_TEST || channelTestSent) return { ok: false, error: 'Only one approved channel test is available.' };
+          channelTestSent = true;
+        }
+      }
+      const reply = await askSlackDot(api, destination, authorization.token, request, signal);
+      return { ok: true, text: reply };
+    } catch (error) {
+      if (error instanceof SlackError && ['invalid_auth','token_expired','token_revoked'].includes(error.code)) authorization = undefined;
+      return { ok: false, error: deadline.aborted ? 'No reply arrived in time. Check Slack before sending again.'
+        : error instanceof SlackError && error.code === 'memory_channel_not_private' ? 'Not sent: the memory relay requires a private channel with only you and Dot.' : askDotError(error, 'Could not fetch the reply. Check the private Slack thread before sending again.') };
+    } finally {
+      if (pending === controller) pending = undefined;
+    }
+  });
+  const open = () => {
+    if (!boardOnly && !askDotEnabled()) return;
+    try{activity.start();}catch{/* Activity cannot block the teaching board. */}
+    if (window && !window.isDestroyed()) { window.show(); window.focus(); return; }
+    const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+    const win = new BrowserWindow({
+      title: 'Minima', width: Math.min(1430, width - 30), height: Math.min(900, height - 24), minWidth: 380, minHeight: 420, frame: false, backgroundColor: '#17342c',
+      show: false, autoHideMenuBar: true,
+      webPreferences: { preload, partition: 'minima-ask-dot', sandbox: true, contextIsolation: true,
+        nodeIntegration: false, webSecurity: true, devTools: !app.isPackaged },
+    });
+    window = win;
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', e => e.preventDefault());
+    win.webContents.on('will-attach-webview', e => e.preventDefault());
+    win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    win.webContents.session.setPermissionCheckHandler(() => false);
+    win.once('ready-to-show', () => win.show());
+    win.once('closed', () => { window = undefined; oauth?.abort(); pending?.abort(); voice.stopAll(); });
+    const load = () => {
+      if (!devUrl) return win.loadFile(renderer, { query: { view: 'ask-dot' } });
+      const url = new URL(devUrl);
+      url.searchParams.set('view', 'ask-dot');
+      return win.loadURL(url.toString());
+    };
+    void load().catch(() => { if (!win.isDestroyed()) win.close(); });
+  };
+  return Object.assign(open,{stopFocus:activity.stopFocus});
+}
