@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { MemoryEntry, MemoryFolder, MemoryOp, MemoryResult, MemorySearch } from '../core/knowledge-memory';
+import type { DailyKnowledgeUpdate, MemoryEntry, MemoryFolder, MemoryOp, MemoryResult, MemorySearch } from '../core/knowledge-memory';
 import catalog from '../core/minima-jee-folders-v1.json';
 import type { MemorySnapshot } from '../core/studio-backup';
 
@@ -12,7 +12,8 @@ const globalFolders: MemoryFolder[] = [
 const profileOrder = ['learning-preferences', 'goals', 'learning-progress'];
 const normalize = (s: string) => s.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 const categoryKey = (id: string) => id.slice(id.lastIndexOf('.') + 1);
-const timestamp = () => new Date().toISOString();
+const DAY_MS = 86_400_000;
+const REPORT_LIMIT = 12;
 function unique(values: string[]): string[] {
   const seen = new Set<string>();
   return values.flatMap(value => {
@@ -44,7 +45,8 @@ function entry(row: MemoryRow): MemoryEntry {
     observations: strings(row.observations), updatedAt: row.updated_at };
 }
 
-export function createKnowledgeMemory(db: DatabaseSync) {
+export function createKnowledgeMemory(db: DatabaseSync, now: () => Date = () => new Date()) {
+  const timestamp = () => now().toISOString();
   db.exec(
     "CREATE TABLE IF NOT EXISTS minima_kg_entries (owner TEXT NOT NULL, id TEXT NOT NULL, folder_id TEXT NOT NULL, " +
       "text TEXT NOT NULL, normalized_text TEXT NOT NULL, tags TEXT NOT NULL, observations TEXT NOT NULL, " +
@@ -58,7 +60,12 @@ export function createKnowledgeMemory(db: DatabaseSync) {
     "CREATE TABLE IF NOT EXISTS minima_kg_edges (owner TEXT NOT NULL, from_key TEXT NOT NULL, to_key TEXT NOT NULL," +
       "relation_key TEXT NOT NULL, from_label TEXT NOT NULL, to_label TEXT NOT NULL, relation TEXT NOT NULL," +
       "PRIMARY KEY(owner,from_key,to_key,relation_key));" +
-    "CREATE TABLE IF NOT EXISTS minima_kg_replay (owner TEXT NOT NULL, replay_key TEXT NOT NULL, PRIMARY KEY(owner,replay_key));",
+    "CREATE TABLE IF NOT EXISTS minima_kg_replay (owner TEXT NOT NULL, replay_key TEXT NOT NULL, PRIMARY KEY(owner,replay_key));" +
+    "CREATE TABLE IF NOT EXISTS minima_kg_report_changes (seq INTEGER PRIMARY KEY, owner TEXT NOT NULL, entry_id TEXT NOT NULL, " +
+      "folder_id TEXT NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('created','updated','resolved','deleted')), text_changed INTEGER NOT NULL);" +
+    "CREATE INDEX IF NOT EXISTS minima_kg_report_day ON minima_kg_report_changes(owner,at);" +
+    "CREATE INDEX IF NOT EXISTS minima_kg_report_entry ON minima_kg_report_changes(owner,entry_id);" +
+    "CREATE TABLE IF NOT EXISTS minima_kg_report_no_baseline (owner TEXT PRIMARY KEY);",
   );
 
   const catalogRows = db.prepare("SELECT id,parent_id AS parentId,kind,name,position FROM minima_kg_folders " +
@@ -75,6 +82,23 @@ export function createKnowledgeMemory(db: DatabaseSync) {
   const connect = db.prepare('INSERT INTO minima_kg_edges VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING');
   const ownerAliases = db.prepare('SELECT concept,alias FROM minima_kg_aliases WHERE owner=? ORDER BY concept_key,alias_key');
   const ownerEdges = db.prepare('SELECT from_label,to_label FROM minima_kg_edges WHERE owner=? ORDER BY from_key,to_key,relation_key');
+  const recordReportChange = db.prepare("INSERT INTO minima_kg_report_changes(owner,entry_id,folder_id,at,kind,text_changed) VALUES(?,?,?,?,?,?)");
+  const pruneReportChanges = db.prepare("DELETE FROM minima_kg_report_changes WHERE owner=? AND at<?");
+  const deleteReportChanges = db.prepare("DELETE FROM minima_kg_report_changes WHERE owner=?");
+  const reportRows = db.prepare(
+    "WITH day_events AS (" +
+      "SELECT *,ROW_NUMBER() OVER (PARTITION BY entry_id ORDER BY at DESC,seq DESC) AS latest," +
+      "MAX(text_changed) OVER (PARTITION BY entry_id) AS content FROM minima_kg_report_changes WHERE owner=? AND at>=? AND at<?" +
+    ") SELECT day_events.folder_id,day_events.kind,day_events.at,CASE WHEN day_events.content=1 " +
+      "AND day_events.kind<>'deleted' AND e.updated_at=day_events.at AND e.folder_id=day_events.folder_id " +
+      "THEN e.text END AS summary FROM day_events LEFT JOIN minima_kg_entries e " +
+        "ON e.owner=day_events.owner AND e.id=day_events.entry_id WHERE latest=1 " +
+    "UNION ALL SELECT folder_id,CASE status WHEN 'resolved' THEN 'resolved' ELSE 'updated' END,updated_at,NULL " +
+      "FROM minima_kg_entries e WHERE owner=? AND updated_at>=? AND updated_at<? " +
+      "AND NOT EXISTS (SELECT 1 FROM minima_kg_report_no_baseline WHERE owner=e.owner) " +
+      "AND NOT EXISTS (SELECT 1 FROM minima_kg_report_changes j WHERE j.owner=e.owner AND j.entry_id=e.id) " +
+    "ORDER BY at DESC LIMIT ?",
+  );
   const ownedRows = db.prepare("SELECT * FROM minima_kg_entries WHERE owner=? AND status='active' ORDER BY updated_at DESC, rowid DESC");
 
   function listFolders(): MemoryFolder[] {
@@ -117,8 +141,27 @@ export function createKnowledgeMemory(db: DatabaseSync) {
     const tags = values.tags === undefined ? strings(row.tags) : unique(values.tags);
     const observations = values.observation === undefined
       ? strings(row.observations) : unique([...strings(row.observations), required(values.observation, 'observation')]);
-    change.run(values.folderId ?? row.folder_id, text, normalize(text), JSON.stringify(tags), JSON.stringify(observations),
-      timestamp(), values.status ?? row.status, owner, row.id);
+    const folderId = values.folderId ?? row.folder_id;
+    const status = values.status ?? row.status;
+    const encodedTags = JSON.stringify(tags), encodedObservations = JSON.stringify(observations);
+    if (text === row.text && folderId === row.folder_id && status === row.status &&
+      encodedTags === row.tags && encodedObservations === row.observations) return;
+    const at = timestamp();
+    change.run(folderId, text, normalize(text), encodedTags, encodedObservations, at, status, owner, row.id);
+    recordReportChange.run(owner, row.id, folderId, at,
+      row.status !== status && status === 'resolved' ? 'resolved' : 'updated', Number(text !== row.text));
+  }
+
+  function deleteEntry(owner: string, id: string) {
+    const row = byId.get(owner, id) as MemoryRow | undefined;
+    if (!row) return;
+    remove.run(owner, id);
+    // Keep only catalog metadata; never retain or transmit the deleted text.
+    recordReportChange.run(owner, id, row.folder_id, timestamp(), 'deleted', 0);
+  }
+
+  function pruneOwnerReport(owner: string) {
+    pruneReportChanges.run(owner, new Date(now().getTime() - 60 * DAY_MS).toISOString());
   }
 
   function apply(ownerInput: string, replayKeyInput: string, ops: MemoryOp[]) {
@@ -126,6 +169,7 @@ export function createKnowledgeMemory(db: DatabaseSync) {
     const replayKey = required(replayKeyInput, 'replay key');
     scoped(() => {
       if (!dedupe.run(owner, replayKey).changes) return;
+      pruneOwnerReport(owner);
       const folders = new Map(listFolders().map(item => [item.id, item]));
       const writable = (id: string) => {
         if (folders.get(id)?.kind !== 'category') throw new Error('Unknown or non-writable memory folder: ' + id);
@@ -144,8 +188,10 @@ export function createKnowledgeMemory(db: DatabaseSync) {
             });
           } else {
             const observations = operation.observation === undefined ? [] : [required(operation.observation, 'observation')];
-            create.run(owner, randomUUID(), folderId, text, key, JSON.stringify(unique(operation.tags ?? [])),
-              JSON.stringify(observations), timestamp());
+            const id = randomUUID(), at = timestamp();
+            create.run(owner, id, folderId, text, key, JSON.stringify(unique(operation.tags ?? [])),
+              JSON.stringify(observations), at);
+            recordReportChange.run(owner, id, folderId, at, 'created', 1);
           }
         } else if (operation.op === 'alias') {
           const concept = required(operation.concept, 'concept');
@@ -157,7 +203,7 @@ export function createKnowledgeMemory(db: DatabaseSync) {
           const relation = required(operation.relation, 'relation');
           if (normalize(from) !== normalize(to)) connect.run(owner, normalize(from), normalize(to), normalize(relation), from, to, relation);
         } else if (operation.op === 'remove') {
-          remove.run(owner, operation.id);
+          deleteEntry(owner, operation.id);
         } else {
           const row = byId.get(owner, operation.id) as MemoryRow | undefined;
           if (!row) continue;
@@ -252,11 +298,33 @@ export function createKnowledgeMemory(db: DatabaseSync) {
   return {
     listFolders,
     search,
+    dailyReportUpdates(ownerInput: string, startMs: number, endMs: number): DailyKnowledgeUpdate[] {
+      const owner = required(ownerInput, 'owner');
+      if (!Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs) || startMs < 0 ||
+        endMs > 8_640_000_000_000_000 || endMs <= startMs || endMs - startMs > 26 * 60 * 60_000) return [];
+      if (endMs <= now().getTime() - 60 * DAY_MS) return [];
+      const start = new Date(startMs).toISOString(), end = new Date(endMs).toISOString();
+      const folders = new Map(listFolders().map(folder => [folder.id, folder]));
+      type Row = {folder_id: string; kind: DailyKnowledgeUpdate['change']; summary: string | null};
+      const rows = reportRows.all(owner,start,end,owner,start,end,REPORT_LIMIT) as Row[];
+      const compact = (text: string, limit: number) => text.replace(/\s+/gu, ' ').trim().slice(0,limit);
+      return rows.flatMap(row => {
+        const category = folders.get(row.folder_id);
+        if (category?.kind !== 'category') return [];
+        const chapter = category.parentId ? folders.get(category.parentId) : undefined;
+        const summary = row.summary ? compact(row.summary,150) : undefined;
+        return [{category:compact(category.name,80), change:row.kind,
+          ...(chapter?.kind === 'chapter' && {chapter:compact(chapter.name,100)}), ...(summary && {summary})}];
+      });
+    },
     restoreSnapshot(ownerInput:string,snapshot:MemorySnapshot) {
       const owner=required(ownerInput,'owner');
       const categories=new Set(listFolders().filter(row=>row.kind==='category').map(row=>row.id));
       if(snapshot.entries.some(row=>!categories.has(row.folderId)))throw new Error('Unknown memory category in backup.');
       scoped(()=>{
+        deleteReportChanges.run(owner);
+        // An imported timestamp is not evidence of activity on this device.
+        db.prepare('INSERT OR IGNORE INTO minima_kg_report_no_baseline VALUES(?)').run(owner);
         db.prepare('DELETE FROM minima_kg_entries WHERE owner=?').run(owner);
         db.prepare('DELETE FROM minima_kg_aliases WHERE owner=?').run(owner);
         db.prepare('DELETE FROM minima_kg_edges WHERE owner=?').run(owner);
@@ -285,15 +353,17 @@ export function createKnowledgeMemory(db: DatabaseSync) {
     edit(ownerInput: string, id: string, text: string) {
       const owner = required(ownerInput, 'owner');
       const row = byId.get(owner, id) as MemoryRow | undefined;
-      if (row) update(owner, row, { text });
+      if (row) scoped(() => { pruneOwnerReport(owner); update(owner, row, { text }); });
     },
     delete(ownerInput: string, id: string) {
-      remove.run(required(ownerInput, 'owner'), id);
+      const owner = required(ownerInput, 'owner');
+      scoped(() => { pruneOwnerReport(owner); deleteEntry(owner, id); });
     },
     clear(ownerInput: string, folderId?: string) {
       const owner = required(ownerInput, 'owner');
       scoped(() => {
         if (folderId === undefined) {
+          deleteReportChanges.run(owner);
           db.prepare('DELETE FROM minima_kg_entries WHERE owner=?').run(owner);
           db.prepare('DELETE FROM minima_kg_aliases WHERE owner=?').run(owner);
           db.prepare('DELETE FROM minima_kg_edges WHERE owner=?').run(owner);
@@ -306,7 +376,14 @@ export function createKnowledgeMemory(db: DatabaseSync) {
           if (folder.parentId !== null && descendants.has(folder.parentId)) descendants.add(folder.id);
         }
         const deleteByFolder = db.prepare('DELETE FROM minima_kg_entries WHERE owner=? AND folder_id=?');
-        for (const id of descendants) deleteByFolder.run(owner, id);
+        const deleteReportFolder = db.prepare("DELETE FROM minima_kg_report_changes WHERE owner=? AND folder_id=?");
+        const deleteReportEntry = db.prepare("DELETE FROM minima_kg_report_changes WHERE owner=? AND entry_id IN " +
+          "(SELECT id FROM minima_kg_entries WHERE owner=? AND folder_id=?)");
+        for (const id of descendants) {
+          deleteReportEntry.run(owner, owner, id);
+          deleteReportFolder.run(owner, id);
+          deleteByFolder.run(owner, id);
+        }
       });
     },
   };

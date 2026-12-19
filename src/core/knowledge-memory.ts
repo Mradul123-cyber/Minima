@@ -29,3 +29,4 @@ export type MemoryOp = z.infer<typeof memoryOpsSchema>[number];
 export type MemoryFolder = {id:string; parentId:string|null; kind:'subject'|'chapter'|'category'|'global'; name:string; position:number};
 export type MemoryEntry = {id:string; folderId:string; text:string; tags:string[]; observations:string[]; updatedAt:string};
 export type MemoryResult = {matches:MemoryEntry[]; relatedConcepts:string[]; folders?:MemoryFolder[]};
+export type DailyKnowledgeUpdate = { category:string; chapter?:string; summary?:string; change:'created'|'updated'|'resolved'|'deleted' };

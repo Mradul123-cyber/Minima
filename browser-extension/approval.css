@@ -1,0 +1,91 @@
+/* One-time website access review. */
+html {
+  color-scheme: dark;
+  --canvas: #10241d;
+  --panel: #142e25;
+  --inset: #102820;
+  --line: #38574b;
+  --ink: #f5f0df;
+  --muted: #bdcec2;
+  --accent: #f1cb82;
+  --action-text: #272014;
+  background: var(--canvas);
+  color: var(--ink);
+}
+@media (prefers-color-scheme: light) {
+  html {
+    color-scheme: light;
+    --canvas: #f4f2e9;
+    --panel: #fcfaf3;
+    --inset: #efeee4;
+    --line: #cbd3c6;
+    --ink: #1b3026;
+    --muted: #495e52;
+    --accent: #254e3c;
+    --action-text: #fffaf0;
+  }
+}
+body {
+  min-height: 100vh;
+  margin: 0;
+  box-sizing: border-box;
+  display: grid;
+  align-items: start;
+  justify-items: center;
+  padding: clamp(24px, 12vh, 104px) 16px 32px;
+  font: 15px/1.55 system-ui, sans-serif;
+}
+#site-approval {
+  box-sizing: border-box;
+  width: min(100%, 490px);
+  padding: clamp(24px, 6vw, 38px);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--panel);
+}
+.approval-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: .09em;
+}
+.approval-brand svg { width: 27px; height: 22px; flex: none; }
+#site-approval-heading {
+  margin: 24px 0 9px;
+  font: 500 clamp(27px, 6.6vw, 36px)/1.08 Georgia, serif;
+  letter-spacing: -.025em;
+}
+.approval-detail { color: var(--muted); margin: 0; }
+#site-approval-list {
+  list-style: none;
+  padding: 0;
+  margin: 22px 0;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--inset);
+  overflow: hidden;
+  font-weight: 600;
+}
+#site-approval-list:empty, #site-approval-status:empty { display: none; }
+#site-approval-list li { padding: 10px 14px; overflow-wrap: anywhere; }
+#site-approval-list li + li { border-top: 1px solid var(--line); }
+.approval-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.approval-actions button {
+  appearance: none;
+  min-height: 42px;
+  padding: 7px 15px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  font: 600 14px/1.25 system-ui, sans-serif;
+  cursor: pointer;
+}
+#site-approval-allow { border-color: var(--accent); background: var(--accent); color: var(--action-text); }
+.approval-actions button:hover:not(:disabled) { filter: brightness(1.10); }
+.approval-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.approval-actions button:disabled { opacity: .48; cursor: default; }
+#site-approval-status { color: var(--muted); margin: 16px 0 0; font-size: 13px; }

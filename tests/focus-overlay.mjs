@@ -10,7 +10,7 @@ const executablePath = [
 if (!executablePath) throw Error('Set MINIMA_TEST_CHROME to a Chromium executable.');
 const source = readFileSync(new URL('../browser-extension/background.js', import.meta.url), 'utf8');
 const before = source.indexOf('function applyLease(');
-const after = source.indexOf('function lease(', before);
+const after = source.search(/^(?:async )?function lease\(/m);
 assert.ok(before >= 0 && after > before);
 const browser = await chromium.launch({ executablePath, headless:true });
 try {
@@ -27,24 +27,21 @@ try {
     ${source.slice(before, after)}
     globalThis.actions = [];
     globalThis.chrome.runtime = { sendMessage: async message => { actions.push(message); return {ok:true}; } };
-    globalThis.openLease = () => applyLease(location.hostname, 'watch', 'abcdefG1234', true, 'one-key', true);
+    globalThis.openLease = (limit=false) => applyLease(location.hostname, 'watch', 'abcdefG1234', true, 'one-key', !limit, limit);
     openLease();
   `});
   assert.equal(await page.evaluate(() => document.activeElement.id), '');
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Enter');
-  await page.evaluate(() => globalThis.openLease()); // heartbeat must preserve the expanded picker and focus
+  await page.evaluate(() => globalThis.openLease()); // renewing must not steal focus
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => globalThis.actions.length === 1);
-  assert.deepEqual(await page.evaluate(() => globalThis.actions[0]), {type:'minima-allow',key:'one-key',minutes:15});
-  await page.waitForFunction(() => document.activeElement.id === 'start');
-  await page.evaluate(() => globalThis.openLease());
-  await page.keyboard.press('Tab');
+  assert.deepEqual(await page.evaluate(() => globalThis.actions[0]), {type:'minima-correct',key:'one-key'});
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'start');
+  await page.evaluate(() => globalThis.openLease(true));
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => globalThis.actions.length === 2);
-  assert.deepEqual(await page.evaluate(() => globalThis.actions[1]), {type:'minima-correct',key:'one-key'});
+  assert.deepEqual(await page.evaluate(() => globalThis.actions[1]), {type:'minima-back',key:'one-key'});
   assert.equal(await page.evaluate(() => document.activeElement.id), 'start');
-  console.log('Browser overlay keyboard flow and focus restoration passed against intercepted synthetic video.');
+  console.log('Browser overlay offers Back to study and contextual correction, with no temporary access.');
 } finally { await browser.close(); }

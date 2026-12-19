@@ -1,9 +1,10 @@
 import { createRequire } from 'node:module';
 import { join, win32 } from 'node:path';
 
-export type NativeActivityEvent = { executable: string | null; idle: boolean; timestamp: number };
+export type NativeActivityEvent = { executable: string | null; idle: boolean; timestamp: number; window?:ForegroundActivityTarget };
 export type NativeActivitySource = {
   currentExecutable(): string | null;
+  currentWindow?(): ForegroundActivityTarget|null;
   idleMilliseconds(): number;
   listen(change: () => void): () => void;
 };
@@ -16,6 +17,10 @@ type Options = {
   source?: NativeActivitySource;
   now?: () => number;
 };
+
+export function validWindowsActivityAppId(value:unknown):value is string{
+  return typeof value==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._!+{}-]{0,179}$/.test(value);
+}
 
 export function executableBasename(path: string | null): string | null {
   if (!path || /[\x00-\x1f\x7f]/.test(path)) return null;
@@ -40,6 +45,17 @@ function bindWindowsSource() {
   const processImage = kernel.func('int32_t __stdcall QueryFullProcessImageNameW(uintptr_t process, uint32_t flags, void *name, _Inout_ uint32_t *size)');
   const getLastInput = user.func('int32_t __stdcall GetLastInputInfo(void *lastInput)');
   const getTick = kernel.func('uint32_t __stdcall GetTickCount()');
+  const shell=ffi.load(join(dir,'shell32.dll'));
+  const ole=ffi.load(join(dir,'ole32.dll'));
+  const shellProperties=shell.func('int32_t __stdcall SHGetPropertyStoreForWindow(uintptr_t hwnd, const void *iid, _Out_ void **store)');
+  const initCom=ole.func('int32_t __stdcall CoInitializeEx(void *reserved,uint32_t mode)');
+  const uninitCom=ole.func('void __stdcall CoUninitialize()');
+  const clearVariant=ole.func('int32_t __stdcall PropVariantClear(void *value)');
+  const getValue=ffi.proto('int32_t __stdcall MinimaGetWindowProperty(void *store,const void *key,void *value)');
+  const release=ffi.proto('uint32_t __stdcall MinimaReleasePropertyStore(void *store)');
+  const storeId=Buffer.from('eb8e6d88f28c46448d02cdba1dbdcf99','hex');
+  const appIdKey=Buffer.from('55284c9f799f394ba8d0e1d42de1d5f305000000','hex');
+  const packageAppId=kernel.func('int32_t __stdcall GetApplicationUserModelId(uintptr_t process, _Inout_ uint32_t *size, void *id)');
   const lastInput = Buffer.alloc(8);
   lastInput.writeUInt32LE(lastInput.length);
 
@@ -60,7 +76,52 @@ function bindWindowsSource() {
     } finally { closeProcess(handle); }
   }
   return {
-    currentExecutable() { return executableBasename(resolveWindow(foreground())?.exePath ?? null); },
+    currentExecutable(){
+      const window=resolveWindow(foreground());
+      return window?.pid===process.pid?'minima.exe':executableBasename(window?.exePath??null);
+    },
+    currentWindow(){ return resolveWindow(foreground()); },
+    appId(target:ForegroundActivityTarget):string|undefined{
+      if(!/^[1-9]\d{0,19}$/.test(target.handle)||target.pid===process.pid)return;
+      const hwnd=BigInt(target.handle);
+      const pid=[0];
+      if(!pidForWindow(hwnd,pid)||pid[0]!==target.pid)return;
+      const hr=initCom(null,2);
+      try{
+        if(hr>=0||hr===-2147417850){ // Already initialized with the other apartment model.
+          const output=[null];
+          if(shellProperties(hwnd,storeId,output)>=0&&output[0]){
+            const propertyStore=output[0], table=ffi.decode(propertyStore,'void *');
+            const value=Buffer.alloc(24);
+            try{
+              const len=ffi.sizeof('void *');
+              const getter=ffi.decode(table,len*5,'void *');
+              if(ffi.call(getter,getValue,propertyStore,appIdKey,value)>=0&&value.readUInt16LE(0)===31){
+                const ptr=ffi.decode(value,8,'void *');
+                if(ptr){
+                  const id=ffi.decode.string16(ptr);
+                  if(validWindowsActivityAppId(id))return id;
+                }
+              }
+            }finally{
+              clearVariant(value);
+              ffi.call(ffi.decode(table,ffi.sizeof('void *')*2,'void *'),release,propertyStore);
+            }
+          }
+        }
+      }catch{/* An unavailable window property store does not prevent process fallback. */}
+      finally{if(hr>=0)uninitCom();}
+      const processHandle=openProcess(0x1000,0,target.pid);
+      if(!processHandle)return;
+      try{
+        const size=[256],value=Buffer.alloc(512);
+        if(packageAppId(processHandle,size,value)!==0)return;
+        const length=size[0]??0;
+        if(length<2||length>256)return;
+        const id=value.toString('utf16le',0,(length-1)*2);
+        return validWindowsActivityAppId(id)?id:undefined;
+      }finally{closeProcess(processHandle);}
+    },
     target(): ForegroundActivityTarget | null {
       const result = resolveWindow(foreground());
       return result && result.handle === String(foreground()) ? result : null;
@@ -107,6 +168,9 @@ function windowsSource() { return sharedNative ??= bindWindowsSource(); }
 export function getForegroundActivityTarget(): ForegroundActivityTarget | null {
   try { return windowsSource().target(); } catch { return null; }
 }
+export function getWindowsActivityAppId(target:ForegroundActivityTarget):string|undefined{
+  try{ return windowsSource().appId(target); }catch{return undefined;}
+}
 export function revalidateActivityTarget(target: ForegroundActivityTarget, requireForeground = true): boolean {
   try { return windowsSource().revalidate(target,requireForeground); } catch { return false; }
 }
@@ -119,7 +183,8 @@ export function createNativeActivityMonitor(opts: Options) {
   let generation = 0;
   let source: NativeActivitySource | undefined;
   let executable: string | null = null;
-  let previous: Pick<NativeActivityEvent, 'executable' | 'idle'> | undefined;
+  let foregroundTarget:ForegroundActivityTarget|null|undefined;
+  let previous:NativeActivityEvent|undefined;
   const threshold = opts.idleThresholdMs ?? 120_000;
   const poll = Math.max(10, opts.idlePollMs ?? 5000);
   const now = opts.now ?? Date.now;
@@ -136,17 +201,23 @@ export function createNativeActivityMonitor(opts: Options) {
     source = undefined;
     previous = undefined;
     executable = null;
+    foregroundTarget=undefined;
     try { cleanup?.(); } catch { report('Windows could not fully release application monitoring. No new activity will be read.'); }
   }
 
   function sample(foregroundChanged: boolean) {
     if (!active || !source) return;
     try {
-      if (foregroundChanged) executable = executableBasename(source.currentExecutable());
+      if(foregroundChanged){
+        foregroundTarget=source.currentWindow?.();
+        executable=foregroundTarget?.pid===process.pid?'minima.exe':
+          executableBasename(source.currentWindow?foregroundTarget?.exePath??null:source.currentExecutable());
+      }
       const idle = source.idleMilliseconds() >= threshold;
-      if (previous?.executable === executable && previous.idle === idle) return;
-      previous = { executable, idle };
-      opts.onActivity({ executable, idle, timestamp: now() });
+      const window=!idle&&foregroundTarget?foregroundTarget:undefined;
+      if(previous?.executable===executable&&previous.idle===idle&&previous.window?.handle===window?.handle&&previous.window?.pid===window?.pid)return;
+      previous={executable,idle,timestamp:now(),...(window&&{window})};
+      opts.onActivity(previous);
     } catch {
       stop();
       report('Windows application monitoring stopped because status could not be read.');

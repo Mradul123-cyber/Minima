@@ -1,0 +1,6 @@
+.tab-access-review{width:auto;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px;box-sizing:border-box}
+.tab-access-review main{max-width:370px;width:100%;padding:28px;border:1px solid var(--edge);border-radius:14px;box-sizing:border-box}
+.tab-access-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.tab-access-actions button{width:auto;text-align:center}
+.tab-access-actions #allow:not(:disabled){background:var(--accent);color:var(--bg);border-color:var(--accent)}
+@media(prefers-color-scheme:light){.tab-access-actions #allow:not(:disabled){color:#fff}}

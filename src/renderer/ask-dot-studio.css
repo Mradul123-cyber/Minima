@@ -216,3 +216,28 @@ dialog.studio-settings::backdrop{background:#071f19}
 .studio-search .studio-result-copy strong{color:var(--studio-ink);font-weight:620}
 .studio-search .studio-result-copy small{color:var(--studio-muted);font-size:11px;overflow-wrap:anywhere}
 .studio-main [data-setting-highlight=true]{outline:2px solid var(--studio-mint);outline-offset:4px;border-radius:7px;background:var(--studio-sage);scroll-margin-block:12px}
+
+/* Match the Settings rail to the board theme without changing the dark palette. */
+.studio-settings[data-theme='day']{
+  --studio-rail:#e8eee1;
+  --studio-rail-ink:#203d34;
+  --studio-rail-muted:#50665a;
+}
+.studio-settings[data-theme='day'] .studio-sidebar{
+  background:radial-gradient(ellipse at 19% 0%,#f5f2e6,var(--studio-rail) 85%);
+  border-right-color:#c5d3c5;
+  color-scheme:light;
+}
+.studio-settings[data-theme='day'] .studio-profile{border-bottom-color:#c5d3c5}
+.studio-settings[data-theme='day'] .studio-profile>span{background:#dce7d9;color:#295649}
+.studio-settings[data-theme='day'] .studio-nav button svg{color:#356658}
+.studio-settings[data-theme='day'] .studio-nav button:hover,
+.studio-settings[data-theme='day'] .studio-nav button[aria-selected='true']{background:#deeadc}
+.studio-settings[data-theme='day'] .studio-nav button[aria-current='page']{
+  background:#d9e6d7;color:#62421f;box-shadow:inset 2px 0 #987047;
+}
+.studio-settings[data-theme='day'] .studio-nav button[aria-current='page'] svg{color:#6e491f}
+.studio-settings[data-theme='day'] .studio-sidebar button:focus-visible{outline-color:#80521f}
+.studio-settings[data-theme='day'] :is(.studio-rail-art,.studio-sidebar::after){
+  background-image:url('./assets/studio-settings/rail-day.svg');
+}

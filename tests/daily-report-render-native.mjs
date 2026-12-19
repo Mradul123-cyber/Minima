@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {dirname,join} from 'node:path';
+import {_electron} from 'playwright';
+
+const temp=tmpdir(),profile=await mkdtemp(join(temp,'minima-daily-'));
+let app;
+try{
+  app=await _electron.launch({args:['.','--user-data-dir='+profile],env:{...process.env,MINIMA_TEST_PROFILE:profile,TTS_CACHE_ROUTER_API_KEY:''}});
+  const page=await app.firstWindow();
+  await page.clock.setFixedTime(new Date(2026,11,18,6));
+  await app.evaluate(({ipcMain})=>{
+    const yesterday='2026-12-17',previous='2026-12-15';
+    let enabled=false,consentCount=0,hour=7,status;
+    const ready='MINIMA_BOARD_V1\n'+JSON.stringify({title:'Practice recap',blocks:[{type:'prose',text:'You practiced algebra for 25 minutes.'}],notes:[{title:'Tomorrow',text:'Review quadratic roots.',tone:'mint'}]});
+    const snapshot=(date=yesterday)=>({enabled,hour,yesterday,canGenerate:enabled,dates:[previous],selected:date===previous?
+      {date:previous,status:'ready',reply:ready}:enabled&&status?{date:yesterday,status}:undefined});
+    ipcMain.removeHandler('ask-dot:daily-report-read');
+    ipcMain.removeHandler('ask-dot:daily-report-set-enabled');
+    ipcMain.removeHandler('ask-dot:daily-report-set-hour');
+    ipcMain.handle('ask-dot:daily-report-read',(_event,date)=>snapshot(date));
+    ipcMain.handle('ask-dot:daily-report-set-hour',(_event,value)=>{hour=value;return snapshot();});
+    ipcMain.handle('ask-dot:daily-report-set-enabled',(_event,value)=>{enabled=value;consentCount++;return snapshot();});
+    globalThis.dailyConsentLog=()=>consentCount;
+    globalThis.dailyReportState=value=>{status=value;};
+  });
+  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  const studio=page.locator('.studio-settings');
+  await studio.getByRole('button',{name:'Daily Report',exact:true}).click();
+  await studio.getByRole('heading',{name:'Daily Report',exact:true}).waitFor();
+  const toggle=studio.getByRole('switch',{name:'Generate daily reports'});
+  const time=studio.getByRole('combobox',{name:'Report time'});
+  await studio.getByRole('heading',{name:'Daily reports are off'}).waitFor();
+  assert.equal(await toggle.isChecked(),false);
+  assert.equal(await time.count(),0);
+  assert.equal(await app.evaluate(()=>globalThis.dailyConsentLog()),0);
+  const details=studio.locator('.studio-daily-privacy');
+  assert.equal(await details.getAttribute('open'),null);
+  await details.locator('summary').click();
+  assert.equal(await details.getByText(/raw history stay on this device/).isVisible(),true);
+  await details.locator('summary').click();
+  assert.equal(await studio.locator('#daily-report-sharing').isVisible(),true);
+  await toggle.check();
+  await studio.getByRole('heading',{name:'Scheduled for 7 AM'}).waitFor();
+  assert.equal(await time.inputValue(),'7');
+  assert.deepEqual(await time.locator('option').allTextContents(),['5 AM','6 AM','7 AM','8 AM','9 AM','10 AM','11 AM','12 PM','1 PM']);
+  await time.selectOption('13');
+  await studio.getByRole('heading',{name:'Scheduled for 1 PM'}).waitFor();
+  await app.evaluate(()=>globalThis.dailyReportState('pending'));
+  await studio.getByRole('heading',{name:'Preparing your report'}).waitFor();
+  await app.evaluate(()=>globalThis.dailyReportState('failed'));
+  await studio.getByRole('heading',{name:/Report couldn.t be completed/}).waitFor();
+  await app.evaluate(()=>globalThis.dailyReportState('no-data'));
+  await studio.getByRole('heading',{name:'Nothing was recorded'}).waitFor();
+  assert.equal(await app.evaluate(()=>globalThis.dailyConsentLog()),1);
+  await studio.getByRole('button',{name:'Previous report'}).click();
+  await studio.getByRole('heading',{name:'Practice recap'}).waitFor();
+  await studio.getByText('Review quadratic roots.').waitFor();
+  assert.equal(await studio.getByRole('button',{name:'Read aloud'}).count(),0);
+  await toggle.uncheck();
+  await studio.getByRole('heading',{name:'Practice recap'}).waitFor();
+  assert.equal(await toggle.isChecked(),false);
+  assert.equal(await time.count(),0);
+  const bounds=await studio.locator('.studio-daily').evaluate(node=>{
+    const top=selector=>node.querySelector(selector)?.getBoundingClientRect().top??-1;
+    return [top('.studio-daily-dates'),top('.studio-daily-board'),top('.studio-daily-settings')];
+  });
+  assert.ok(bounds[0]<bounds[1]&&bounds[1]<bounds[2],'Date and report come before the setup card');
+  const night=await studio.locator('.studio-daily-settings').evaluate(el=>getComputedStyle(el).backgroundColor);
+  await studio.getByRole('button',{name:'Switch theme'}).click();
+  const day=await studio.locator('.studio-daily-settings').evaluate(el=>getComputedStyle(el).backgroundColor);
+  assert.notEqual(night,day,'Uses the current Settings theme');
+  await studio.getByRole('button',{name:'Next report'}).click();
+  await studio.getByRole('heading',{name:'Daily reports are off'}).waitFor();
+  console.log('Daily Report consent, archived date navigation, and board renderer passed with isolated local fixtures. No network calls.');
+}finally{
+  if(app)await app.close();
+  if(dirname(profile)===temp)await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+}

@@ -1,5 +1,5 @@
 import {
-  Activity, ArrowLeft, Atom, ChevronRight, CircleHelp, Database, Focus, Link2, Menu, Moon,
+  Activity, ArrowLeft, Atom, NotebookPen, ChevronRight, CircleHelp, Database, Focus, Link2, Menu, Moon,
   Palette, Search, Settings2, Shield, Sun, Volume2, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -12,6 +12,7 @@ import MemorySettings from './AskDotMemory';
 import StudioGeneral from './StudioGeneral';
 import StudioAppearance from './StudioAppearance';
 import StudioVoice from './StudioVoice';
+import StudioDailyReport from './StudioDailyReport';
 import StudioSectionArtwork from './StudioSectionArtwork';
 import StudioPageBoundary from './StudioPageBoundary';
 import { StudioAbout, StudioConnections, StudioPrivacy, StudioStorage } from './StudioSystem';
@@ -29,6 +30,7 @@ const groups = [
   { title: 'Learning', pages: [
     { id: 'memory', label: 'Memory', icon: Atom, title: ['A mind', 'for detail.'], desc: 'Review the things Minima remembers about how you learn.', keywords: 'knowledge graph chapter tag weak strong recall mistakes concept search delete global' },
     { id: 'focus', label: 'Focus', icon: Focus, title: ['Make room', 'to focus.'], desc: 'Choose what to track and what counts as a distraction.', keywords: 'activity monitoring distractions reminders block apps websites youtube' },
+    { id: 'daily-report', label: 'Daily Report', icon: NotebookPen, title: ['Daily', 'Report'], desc: 'Look back on what you studied and where your time went.', keywords: 'yesterday study recap daily report progress history analytics' },
     { id: 'activity', label: 'Activity', icon: Activity, title: ['See where', 'time went.'], desc: 'See how you spend your time, based on activity observed on this device.', keywords: 'day week month productive chart device usage distractions trends' },
   ] },
   { title: 'System', pages: [
@@ -151,17 +153,17 @@ export default function AskDotStudio({initial,initialSearch,prefs,change,snapsho
       <section className="studio-main" data-page={page} ref={pane} aria-label={current.label}>
         {page==='general'?<StudioGeneral prefs={prefs} change={change} heading={heading} feedback={feedback}/>:page==='appearance'?<StudioAppearance prefs={prefs} change={change} heading={heading} feedback={feedback}/>:page==='voice'?<StudioVoice voice={voice} heading={heading} feedback={feedback} live={prefs.liveTeaching} onLiveChange={value=>change({liveTeaching:value})} motion={prefs.motion}/>:<>
           <header className="studio-hero" data-art={page==='about'?'book':'section'}>
-            <h2 className="studio-kicker"><current.icon aria-hidden="true"/> {current.label}</h2>
             <h1 ref={heading} tabIndex={-1}>{current.title[0]} <em>{current.title[1]}</em></h1><p>{current.desc}</p><StudioSectionArtwork page={page}/>
           </header>
           {feedback}
         </>}
         <StudioPageBoundary key={page}>
         {page==='memory'&&<MemorySettings/>}
-        {page==='focus'&&<ActivityPanel snapshot={snapshot} refresh={refresh} settingsMode onOpenConnections={()=>go('connections')}/>}
-        {page==='activity'&&<ActivityPanel snapshot={snapshot} refresh={refresh} settingsMode={false} onOpenFocus={()=>go('focus')}/>}
+        {page==='focus'&&<ActivityPanel snapshot={snapshot} refresh={refresh} settingsMode onOpenWebsiteAccess={()=>go('privacy',studioSettingEntries.find(entry=>entry.page==='privacy'&&entry.anchor?.label==='Website activity permission'))}/>}
+        {page==='daily-report'&&<StudioDailyReport openConnections={()=>go('connections')}/>}
+        {page==='activity'&&<ActivityPanel snapshot={snapshot} refresh={refresh} settingsMode={false}/>}
         {page==='privacy'&&<StudioPrivacy snapshot={snapshot} refresh={refresh}/>}
-        {page==='connections'&&<StudioConnections connections={connections} snapshot={snapshot} refresh={refresh} openPrivacy={()=>go('privacy')}/>}
+        {page==='connections'&&<StudioConnections connections={connections}/>}
         {page==='storage'&&<StudioStorage audioBusy={audioBusy} chatCount={chatCount} historyBusy={historyBusy} clearChats={clearChats} refreshAfterRestore={refreshAfterRestore} openMemory={()=>go('memory')} openActivity={()=>go('activity')}/>}
         {page==='about'&&<StudioAbout version={version}/>}
         </StudioPageBoundary>

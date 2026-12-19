@@ -1,16 +1,19 @@
 import { installPilotActivity } from './pilot-activity-ipc';
 import { installPilotVoice } from './pilot-voice-ipc';
 import { installStudioExport } from './studio-export';
+import { createDailyReports,normalizeReportReply } from './daily-report';
+import { createDailyReportAuth,DAILY_REPORT_NONEXPIRING,refreshDailyReportAuth } from './daily-report-auth';
+import type { DailyReportAuthorization } from './daily-report-auth';
 import { voiceSendSchema } from '../core/pilot-voice';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, screen, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, powerMonitor, screen, shell } from 'electron';
 import type { IpcMainInvokeEvent } from 'electron';
 import { ASK_DOT_CHANNEL_TEST, ASK_DOT_MAX, SLACK_REDIRECT, SLACK_SCOPES, slackTarget } from '../core/ask-dot';
 import { pilotRequest, PILOT_PROMPT_MAX } from '../core/ask-dot-board';
-import type { AskDotResult, AskDotStatus, SlackTarget } from '../core/ask-dot';
+import type { AskDotResult, AskDotStatus } from '../core/ask-dot';
 import { memoryClearSchema, memoryDeleteSchema, memoryEditSchema, memorySearchSchema } from '../core/knowledge-memory';
 import { askSlackMemory } from './knowledge-slack';
 import type { KnowledgeMemoryStore } from './knowledge-memory';
@@ -69,7 +72,9 @@ function awaitSlackCode(state: string, link: URL, signal: AbortSignal): Promise<
 
 export function installAskDot(preload: string, renderer: string, devUrl?: string, getKnowledge?: () => KnowledgeMemoryStore | undefined, activityIndicator?:(active:boolean)=>void, boardOnly=false) {
   let window: BrowserWindow | undefined;
-  let authorization: { token: string; expires: number; target: SlackTarget; memory: boolean } | undefined;
+  let authorization: DailyReportAuthorization | undefined;
+  let authorizationEpoch=0;
+  let recoveringReportAuth:Promise<void>|undefined;
   let oauth: AbortController | undefined;
   let pending: AbortController | undefined;
   let channelTestSent = false;
@@ -97,7 +102,69 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
     return configured ? configured.teamId+':'+configured.ownerId : 'local-private-board';
   }
   const voice=installPilotVoice(authorize,voiceOwner,()=>window);
-  const activity=installPilotActivity(boardPilot,authorize,voiceOwner,()=>Boolean(window?.isVisible()&&window.isFocused()),activityIndicator);
+  const activity=installPilotActivity(boardPilot,authorize,voiceOwner,()=>Boolean(window?.isVisible()&&window.isFocused()),activityIndicator,()=>{
+    if(window?.isVisible()&&!window.isMinimized())window.minimize();
+  },()=>disableReports());
+  const credential=createDailyReportAuth(app.getPath('userData'));
+  const reports=createDailyReports({
+    path:join(app.getPath('userData'),'daily-report.sqlite'),
+    owner:voiceOwner,
+    load:(owner,date,start,end)=>({activity:activity.dailyReportData(date),updates:getKnowledge?.()?.dailyReportUpdates(owner,start,end)??[]}),
+    canGenerate:()=>Boolean(target()?.pilotChannelId&&authorization?.memory),
+    async connection(signal){
+      await restoreReportAuthorization(signal);
+      const destination=target(),session=authorization;
+      if(!destination?.pilotChannelId||!session?.memory)return;
+      return {owner:voiceOwner(),isCurrent:()=>Boolean(target()&&session===authorization),
+        verify:stop=>verifyPrivateSlackPilot(api,destination,session.token,stop),
+        send:(prompt,stop)=>askSlackDot(api,destination,session.token,prompt,stop,undefined,reply=>Boolean(normalizeReportReply(reply)))};
+    },
+  });
+  async function restoreReportAuthorization(signal:AbortSignal=AbortSignal.timeout(15_000)){
+    const destination=target();
+    if(!boardPilot||!destination?.pilotChannelId||authorization?.memory||oauth||!reports.enabled())return;
+    if(recoveringReportAuth)return recoveringReportAuth;
+    const epoch=authorizationEpoch;
+    const current=()=>!signal.aborted&&epoch===authorizationEpoch&&reports.enabled()&&JSON.stringify(destination)===JSON.stringify(target());
+    recoveringReportAuth=(async()=>{
+      try{
+        const saved=await credential.read(destination);
+        if(!saved?.memory||!current())return;
+        const session=saved.expires>Date.now()+30_000?saved:await refreshDailyReportAuth(api,saved,destination,signal);
+        if(!current())return;
+        authorization=session;
+        if(session!==saved)await credential.save(session);
+      }catch{/* If Slack expires or revokes the connection, Connections can reauthorize it. */}
+    })();
+    try{await recoveringReportAuth;}finally{recoveringReportAuth=undefined;}
+  }
+  function runReport(force=false){if(boardPilot)void reports.kick(force).catch(()=>{/* Report failure cannot block Minima. */});}
+  function disableReports(){
+    authorizationEpoch++;
+    reports.setEnabled(false);
+    void credential.clear().catch(()=>{});
+  }
+  void app.whenReady().then(()=>{if(boardPilot)powerMonitor.on('resume',()=>runReport(true));});
+  app.once('before-quit',()=>{authorizationEpoch++;reports.close();});
+  ipcMain.handle('ask-dot:daily-report-read',(e,date?:unknown)=>{
+    authorize(e);
+    if(!boardPilot||date!==undefined&&typeof date!=='string')throw Error('Daily Report unavailable.');
+    return reports.snapshot(date);
+  });
+  ipcMain.handle('ask-dot:daily-report-set-hour',(e,value:unknown)=>{
+    authorize(e);if(!boardPilot)throw Error('Daily Report unavailable.');
+    reports.setHour(value);runReport(true);return reports.snapshot();
+  });
+  ipcMain.handle('ask-dot:daily-report-set-enabled',async(e,value:unknown)=>{
+    authorize(e);
+    if(!boardPilot||typeof value!=='boolean')throw Error('Choose whether to enable Daily Report.');
+    if(value){
+      reports.setEnabled(true);
+      if(target()&&authorization?.memory)await credential.save(authorization).catch(()=>false);
+      runReport(true);
+    }else disableReports();
+    return reports.snapshot();
+  });
   installStudioExport({authorize,window:()=>window,owner:voiceOwner,
     memories:owner=>{
       const knowledge=getKnowledge?.();
@@ -122,7 +189,7 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
       try {activity.start();} catch { /* Updated settings still load on the next start. */ }
     },
   });
-  ipcMain.handle('ask-dot:status', e => { authorize(e); return status(); });
+  ipcMain.handle('ask-dot:status', async e => { authorize(e); await restoreReportAuthorization(); return status(); });
   ipcMain.handle('ask-dot:close', e => { authorize(e); window?.close(); });
   function localMemory() {
     const knowledge = getKnowledge?.();
@@ -130,8 +197,8 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
     // Local settings work before Slack setup. Configured accounts stay partitioned from the offline profile.
     return { knowledge, owner: voiceOwner() };
   }
-  ipcMain.handle('ask-dot:memory-relay-status', e => {
-    authorize(e);
+  ipcMain.handle('ask-dot:memory-relay-status', async e => {
+    authorize(e);await restoreReportAuthorization();
     return !boardPilot || !target()?.pilotChannelId ? 'off' : authorization?.memory ? 'connected' : 'needs-permission';
   });
   ipcMain.handle('ask-dot:memory-folders', e => {
@@ -175,6 +242,7 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
     const memory = boardPilot && Boolean(destination.pilotChannelId);
     if (memory && !getKnowledge?.()) return { ok:false, error:'Restart this private board to finish loading local memory.' };
     const controller = new AbortController();
+    authorizationEpoch++;
     oauth = controller;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]);
     try {
@@ -190,14 +258,18 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
         client_id: destination.clientId, code: await awaitSlackCode(state, link, signal),
         code_verifier: verifier, redirect_uri: SLACK_REDIRECT,
       }, undefined, signal);
-      const user = token.authed_user as { access_token?: unknown; id?: unknown; expires_in?: unknown } | undefined;
+      const user = token.authed_user as { access_token?: unknown; id?: unknown; expires_in?: unknown; refresh_token?:unknown } | undefined;
       if (user?.id !== destination.ownerId || typeof user.access_token !== 'string') throw new SlackError('wrong_account');
       await verifySlackOwner(api, destination, user.access_token);
       if (memory) await verifyPrivateSlackPilot(api, destination, user.access_token, signal);
       signal.throwIfAborted();
-      const lifetime = typeof user.expires_in === 'number' && user.expires_in > 0 ? Math.min(user.expires_in,43_200) : 43_200;
-      authorization = { token: user.access_token, expires: Date.now() + lifetime * 1000, target: destination, memory };
-      return { ok: true, text: memory ? 'Private memory relay connected for this Minima session.' : 'Slack connected for this Minima session.' };
+      const expiry=typeof user.expires_in==='number'&&Number.isFinite(user.expires_in)&&user.expires_in>0
+        ?Date.now()+Math.min(user.expires_in,43_200)*1000:DAILY_REPORT_NONEXPIRING;
+      authorization={token:user.access_token,expires:expiry,target:destination,memory,
+        ...(typeof user.refresh_token==='string'&&{refreshToken:user.refresh_token})};
+      if(memory&&reports.enabled())await credential.save(authorization).catch(()=>false);
+      runReport(true);
+      return {ok:true,text:memory?'Private Slack relay connected.':'Slack connected.'};
     } catch (error) {
       const details: Record<string, string> = {
         memory_channel_not_private: 'Memory sharing requires a private Slack channel with only you and Dot.',
@@ -223,10 +295,12 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
     authorize(e);
     oauth?.abort();
     pending?.abort();
-    authorization = undefined;
+    reports.abort();authorizationEpoch++;
+    authorization=undefined;
+    void credential.clear().catch(()=>{});
     return status();
   });
-  ipcMain.handle('ask-dot:send', async (e, text: unknown, previous: unknown, firstTurn: unknown, voiceMode: unknown, shareActivity: unknown): Promise<AskDotResult> => {
+  ipcMain.handle('ask-dot:send', async (e, text: unknown, previous: unknown, firstTurn: unknown, voiceMode: unknown): Promise<AskDotResult> => {
     authorize(e);
     if (typeof text !== 'string' || text.length > ASK_DOT_MAX || !text.trim()) return { ok: false, error: 'Enter a text prompt of 1 to 2,000 characters.' };
     if (pending || oauth) return { ok: false, error: 'Ask Dot is busy.' };
@@ -249,7 +323,6 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
             const answer = await askSlackMemory(api, destination, token, text,
               typeof previous === 'string' ? previous.slice(0, 330) : undefined, firstTurn === true, {
                 profile: () => knowledge.profile(owner),
-                ...(activity.shareAllowed(shareActivity===true)?{activitySummary:(period:'today'|'week')=>activity.summary(period,shareActivity===true)}:{}),
                 search: filter => {
                   if (!filter.folderQuery) return knowledge.search(owner, filter);
                   const query = filter.folderQuery.toLocaleLowerCase('en').trim();
@@ -289,6 +362,7 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
   const open = () => {
     if (!boardOnly && !askDotEnabled()) return;
     try{activity.start();}catch{/* Activity cannot block the teaching board. */}
+    runReport();
     if (window && !window.isDestroyed()) { window.show(); window.focus(); return; }
     const { width, height } = screen.getPrimaryDisplay().workAreaSize;
     const win = new BrowserWindow({

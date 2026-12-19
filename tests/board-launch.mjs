@@ -32,11 +32,13 @@ async function launch() {
     status: await window.minimaAskDot.Status(),
     studio: await window.minimaAskDot.StudioRead(),
     legacyBridge: typeof window.minima,
+    studentBridge: typeof window.minimaStudentPilot,
     rendererRequire: typeof window.require,
   }));
   assert.equal(data.status, 'setup', 'An empty profile must not be paired with Slack.');
   assert.equal(typeof data.studio.version, 'string', 'Studio IPC did not answer the readiness handshake.');
   assert.equal(data.legacyBridge, 'undefined');
+  assert.equal(data.studentBridge, 'undefined', 'The personal board must not expose student relay IPC.');
   assert.equal(data.rendererRequire, 'undefined');
   const windows = await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows().filter(window => !window.isDestroyed()).map(window => ({
@@ -46,6 +48,7 @@ async function launch() {
     })));
   assert.equal(windows.length, 1, 'Only the private board should exist after normal launch.');
   assert.match(windows[0].url, /[?&]view=ask-dot/);
+  assert.equal(new URL(windows[0].url).searchParams.has('student'), false);
   assert.equal(windows[0].sandbox, true);
   assert.equal(windows[0].contextIsolation, true);
   assert.notEqual(windows[0].nodeIntegration, true);
@@ -369,10 +372,7 @@ try {
   await settings.getByRole('button', { name: 'Save distraction' }).click();
   await settings.getByRole('button', { name: 'Remove youtube.com' }).waitFor();
   await visit('Privacy & permissions', /^You decide what.s shared\.$/);
-  const shareActivity = settings.getByRole('combobox', { name: 'Share activity with Dot' });
-  assert.equal(await shareActivity.inputValue(), 'ask');
-  await shareActivity.selectOption('always');
-  await page.waitForFunction(async () => (await window.minimaAskDot.Activity()).settings.permissions.sharing==='always');
+  assert.equal(await settings.getByRole('combobox', { name: 'Share activity with Dot' }).count(),0);
   await settings.getByText('60 days', { exact: true }).waitFor();
   await settings.getByRole('button', { name: 'Edit never track list' }).click();
   await settings.getByRole('textbox', { name: 'Never track websites' }).fill('example.org');
@@ -385,22 +385,26 @@ try {
   assert.equal(revoked.settings.enabled, false);
   assert.equal(revoked.settings.rules[0].mode, 'smart');
   assert.ok(revoked.settings.excludeSites.includes('example.org'));
-  await settings.getByRole('switch', { name: 'Website activity permission' }).click();
+  await settings.getByRole('button', { name: 'Website activity permission' }).click();
+  await settings.getByRole('dialog',{name:'Choose your browsers'}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.evaluate(async()=>{const s=(await window.minimaAskDot.Activity()).settings;await window.minimaAskDot.ActivitySave({...s,permissions:{...s.permissions,browser:true}});});
   await page.waitForFunction(async () => (await window.minimaAskDot.Activity()).settings.permissions.browser);
   assert.equal((await page.evaluate(() => window.minimaAskDot.Activity())).sensorOn, false);
   await visit('Connections', 'Keep in touch.');
-  await settings.getByRole('button', { name: 'Manage pairing' }).click();
-  await settings.getByRole('textbox', { name: 'Extension IDs' }).waitFor();
+  assert.equal(await settings.getByText('Browser extension',{exact:true}).count(),0);
+  assert.equal(await settings.getByRole('textbox',{name:'Extension IDs'}).count(),0);
   await visit('Activity', 'See where time went.');
-  await settings.getByText('Last 7 days', { exact: true }).first().waitFor();
+  await settings.locator('.activity-report[data-calendar-start]').first().waitFor();
   await settings.getByText('Apps & websites', { exact: true }).first().waitFor();
   await settings.getByRole('button', { name: 'Day', exact: true }).click();
-  await settings.getByRole('button', { name: 'Previous day', exact: true }).click();
-  assert.equal(await settings.getByRole('button', { name: 'Next day', exact: true }).isEnabled(), true);
+  assert.equal(await settings.getByRole('button', { name: 'Previous day', exact: true }).isDisabled(), true);
+  assert.equal(await settings.getByRole('button', { name: 'Next day', exact: true }).isDisabled(), true);
   await settings.getByRole('button', { name: 'Month', exact: true }).click();
-  await settings.getByText('Last 30 days', { exact: true }).first().waitFor();
-  await settings.getByText('Not enough data', { exact: true }).waitFor();
-  await settings.getByRole('heading', { name: 'Productivity trends', exact: true }).waitFor();
+  await settings.locator('.activity-bars[data-range=month]').first().waitFor();
+  await settings.getByRole('heading', { name: 'Distraction insights', exact: true }).waitFor();
+  assert.equal(await settings.getByRole('heading', { name: 'Productivity trends', exact: true }).count(),0);
+  assert.equal(await settings.getByRole('button', { name: 'Focus settings', exact: true }).count(),0);
   console.log('Focus/Privacy and Day/Week/Month Studio smoke passed without enabling tracking.');
   await visit('Storage & data', 'Keep what matters.');
   await settings.getByRole('button', { name: 'Export memories', exact: true }).waitFor();

@@ -1,10 +1,12 @@
-import { Activity, AudioLines, BadgeCheck, Brain, ChevronRight, CircleHelp, Clock, Download, EyeOff, FileText, Globe, Link2, LockKeyhole, Monitor, ScanLine, Shield, Trash2, X } from 'lucide-react';
+import { Activity, AudioLines, BadgeCheck, Brain, ChevronRight, CircleHelp, Clock, Download, EyeOff, FileText, Link2, LockKeyhole, Monitor, ScanLine, Shield, Trash2, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { RestoreResult } from '../core/studio-backup';
+import { activityListConflict } from '../core/pilot-activity';
 import type { ActivitySnapshot } from '../core/pilot-activity-bridge';
 import type { StudioStorage as MeasuredStorage } from '../core/studio-settings';
+import WebsiteBrowserPicker from './WebsiteBrowserPicker';
 import { MinimaMark } from './AskDotReply';
 import { ActivityRestartNotice, supportsActivitySettings } from './AskDotActivity';
 import './studio-system.css';
@@ -17,9 +19,6 @@ function Section({title,children}:{title:string;children:ReactNode}) {
 }
 function Row({icon:Icon,title,detail,children}:{icon:LucideIcon;title:string;detail:string;children?:ReactNode}) {
   return <div className="studio-system-row"><Icon aria-hidden="true"/><div><strong>{title}</strong><p>{detail}</p></div>{children}</div>;
-}
-function Notice({icon:Icon,title,children}:{icon:LucideIcon;title:string;children:ReactNode}) {
-  return <aside className="studio-system-note"><Icon aria-hidden="true"/><div><h3>{title}</h3><p>{children}</p></div></aside>;
 }
 function Next({label,action}:{label:string;action?:()=>void}) {
   return action ? <button type="button" className="studio-system-next" aria-label={label} onClick={action}><ChevronRight aria-hidden="true"/></button> : null;
@@ -40,7 +39,6 @@ function Confirm({id,title,copy,label,busy,error,cancel,confirm}:{id:string;titl
 
 const permissionRows=[
   ['applications',Monitor,'App activity permission','Observe the active app and time spent, not window titles, screenshots or keystrokes.'],
-  ['browser',Globe,'Website activity permission','Observe active sites through the paired extension. Private browsing stays excluded.'],
 ] as const;
 
 export function StudioPrivacy({snapshot,refresh}:{snapshot?:ActivitySnapshot;refresh:Refresh}) {
@@ -49,51 +47,82 @@ export function StudioPrivacy({snapshot,refresh}:{snapshot?:ActivitySnapshot;ref
   const [error,setError]=useState('');
   const [confirm,setConfirm]=useState<'clear'|'revoke'>();
   const [excluded,setExcluded]=useState<{apps:string;sites:string}>();
+  const [listError,setListError]=useState('');
+  const [permissionLockedHint,setPermissionLockedHint]=useState<'applications'|'browser'>();
+  const [revokeLockedHint,setRevokeLockedHint]=useState(false);
+  const listNotice=useRef<HTMLParagraphElement>(null);
+  useEffect(()=>{if(listError)listNotice.current?.scrollIntoView({block:'nearest'});},[listError]);
   const settings=snapshot?.settings;
-  async function run(action:()=>Promise<ActivitySnapshot>,success:string) {
+  async function run(action:()=>Promise<ActivitySnapshot>,success:string,report=setError) {
     if(busy)return false;
-    setBusy(true);setMessage('');setError('');
+    setBusy(true);setMessage('');report('');
     try {refresh(await action());setMessage(success);setConfirm(undefined);return true;}
-    catch {setError('Could not save the change. Check the entries and try again.');return false;}
+    catch(error){
+      const conflict=error instanceof Error?error.message.match(/(?:Turn off Strict block first\. Then remove|Remove) .+ from (?:Never track|Manage distractions) before adding it to (?:Manage distractions|Never track)\.$/u)?.[0]:undefined;
+      const locked=error instanceof Error&&error.message.endsWith('Turn off Strict block first.');
+      report(conflict??(locked?'Turn off Strict block first.':'Could not save the change. Check the entries and try again.'));return false;
+    }
     finally {setBusy(false);}
   }
-  const save=(next:NonNullable<typeof settings>,success:string)=>run(()=>window.minimaAskDot.ActivitySave(next),success);
+  const save=(next:NonNullable<typeof settings>,success:string,report=setError)=>run(()=>window.minimaAskDot.ActivitySave(next),success,report);
   if(settings&&!supportsActivitySettings(settings))return <ActivityRestartNotice/>;
   const parse=(value:string)=>[...new Set(value.split(/[,\n]/).map(item=>item.trim().toLowerCase()).filter(Boolean))];
   return <>
     <Section title="Activity access">
       {permissionRows.map(([key,icon,label,detail])=><Row key={key} icon={icon} title={label} detail={detail}>
-        {settings&&<label className="studio-switch"><input type="checkbox" role="switch" aria-label={label} checked={settings.permissions[key]} disabled={busy} onChange={event=>{
-          const permissions={...settings.permissions,[key]:event.currentTarget.checked};
-          void save({...settings,permissions,enabled:settings.enabled&&(permissions.applications||permissions.browser)},event.currentTarget.checked?'Permission granted.':'Permission revoked.');
-        }}/><span aria-hidden="true"/></label>}
+        {settings&&<div className="studio-switch-side">
+          {settings.strictBlock&&permissionLockedHint===key&&<span className="studio-switch-hint" role="alert">Turn off Strict block first.</span>}
+          <label className="studio-switch"><input type="checkbox" role="switch" aria-label={label} checked={settings.permissions[key]} disabled={busy} onChange={event=>{
+            const checked=event.currentTarget.checked;
+            if(!checked&&settings.strictBlock){setError('');setMessage('');setPermissionLockedHint(key);return;}
+            setPermissionLockedHint(undefined);
+            const permissions={...settings.permissions,[key]:checked};
+            void save({...settings,permissions,enabled:settings.enabled&&(permissions.applications||permissions.browser)},checked?'Permission granted.':'Permission revoked.');
+          }}/><span aria-hidden="true"/></label>
+        </div>}
       </Row>)}
-      <Row icon={Link2} title="Share activity with Dot" detail="Shares only relevant activity totals, not app names, website names or raw browsing history.">
-        {settings&&<select aria-label="Share activity with Dot" value={settings.permissions.sharing} disabled={busy} onChange={event=>{
-          const sharing=event.currentTarget.value as typeof settings.permissions.sharing;
-          void save({...settings,permissions:{...settings.permissions,sharing}},'Sharing preference saved.');
-        }}><option value="never">Never</option><option value="ask">Ask every time</option><option value="always">Allow always</option></select>}
-      </Row>
+      <WebsiteBrowserPicker snapshot={snapshot} refresh={refresh} busy={busy}
+        disable={()=>settings?save({...settings,permissions:{...settings.permissions,browser:false}},'Website activity paused. Browser choices kept.'):Promise.resolve(false)}
+        resume={()=>settings?save({...settings,permissions:{...settings.permissions,browser:true}},'Website activity turned on.'):Promise.resolve(false)}/>
+      <WebsiteBrowserPicker snapshot={snapshot} refresh={refresh} busy={busy} privateMode
+        disable={()=>settings?save({...settings,permissions:{...settings.permissions,privateWeb:false}},'Private-window activity paused.'):Promise.resolve(false)}
+        resume={()=>settings?save({...settings,permissions:{...settings.permissions,privateWeb:true}},'Private-window activity resumed.'):Promise.resolve(false)}/>
     </Section>
     <Section title="Data controls">
       <Row icon={EyeOff} title="Never track list" detail="Excluded apps and sites will not be tracked, reminded about or blocked. Existing records are not deleted.">
-        {!excluded&&<button type="button" className="mp-chip" disabled={!settings||busy} onClick={()=>settings&&setExcluded({apps:settings.excludeApps.join('\n'),sites:settings.excludeSites.join('\n')})}>Edit never track list</button>}
+        {!excluded&&<button type="button" className="mp-chip" disabled={!settings||busy} onClick={()=>{setListError('');setError('');if(settings)setExcluded({apps:settings.excludeApps.join('\n'),sites:settings.excludeSites.join('\n')});}}>Edit never track list</button>}
       </Row>
-      {excluded&&settings&&<form className="studio-system-form" onSubmit={event=>{
-        event.preventDefault();void save({...settings,excludeApps:parse(excluded.apps),excludeSites:parse(excluded.sites)},'Never track list saved.').then(ok=>{if(ok)setExcluded(undefined);});
+      {excluded&&settings&&<form className="studio-system-form" aria-label="Edit Never track list" onSubmit={event=>{
+        event.preventDefault();
+        const next={...settings,excludeApps:parse(excluded.apps),excludeSites:parse(excluded.sites)};
+        const conflict=activityListConflict(settings,next);
+        if(conflict){setMessage('');setListError(conflict);return;}
+        if(next.excludeApps.length>200||next.excludeSites.length>200){setMessage('');setListError('Use up to 200 apps and 200 websites in Never track.');return;}
+        if([...next.excludeApps,...next.excludeSites].some(value=>value.length>250)){setMessage('');setListError('Keep each app or website entry to 250 characters or fewer.');return;}
+        void save(next,'Never track list saved.',setListError).then(ok=>{if(ok)setExcluded(undefined);});
       }}>
-        <label>Apps<textarea aria-label="Never track apps" maxLength={10000} rows={3} placeholder="example.exe" value={excluded.apps} onChange={e=>setExcluded({...excluded,apps:e.currentTarget.value})}/></label>
-        <label>Websites<textarea aria-label="Never track websites" maxLength={10000} rows={3} placeholder="example.org" value={excluded.sites} onChange={e=>setExcluded({...excluded,sites:e.currentTarget.value})}/></label>
+        <label>Apps<textarea aria-label="Never track apps" maxLength={10000} rows={3} placeholder="example.exe" value={excluded.apps} onChange={e=>{setListError('');setExcluded({...excluded,apps:e.currentTarget.value});}}/></label>
+        <label>Websites<textarea aria-label="Never track websites" maxLength={10000} rows={3} placeholder="example.org" value={excluded.sites} onChange={e=>{setListError('');setExcluded({...excluded,sites:e.currentTarget.value});}}/></label>
         <p>Enter one app or website per line.</p>
-        <div className="studio-controls"><button type="button" className="mp-chip" onClick={()=>setExcluded(undefined)}>Cancel</button><button type="submit" className="mp-chip studio-primary" disabled={busy}>Save never track list</button></div>
+        {listError&&<p ref={listNotice} className="studio-system-inline-error" role="alert">{listError}</p>}
+        <div className="studio-controls"><button type="button" className="mp-chip" onClick={()=>{setExcluded(undefined);setListError('');}}>Cancel</button><button type="submit" className="mp-chip studio-primary" disabled={busy}>Save never track list</button></div>
       </form>}
       <Row icon={Clock} title="Activity retention" detail="Activity history is stored on this device and automatically expires."><span className="studio-system-pill">60 days</span></Row>
       <Row icon={Trash2} title="Clear activity history" detail="Removes recorded activity without deleting your lists or learning memories."><button type="button" className="mp-chip studio-danger" disabled={!settings||busy} onClick={()=>{setError('');setConfirm('clear');}}>Clear history</button></Row>
-      <Row icon={LockKeyhole} title="Revoke all activity access" detail="Turns off monitoring, reminders, blocking, both permissions and sharing. Keeps your lists and history."><button type="button" className="mp-chip studio-danger" disabled={!settings||busy} onClick={()=>{setError('');setConfirm('revoke');}}>Revoke all activity access</button></Row>
+      <Row icon={LockKeyhole} title="Revoke all activity access" detail="Turns off monitoring, reminders, blocking, both permissions and future Daily Reports. Keeps your lists and history.">
+        <div className="studio-switch-side">
+          {settings?.strictBlock&&revokeLockedHint&&<span className="studio-switch-hint" role="alert">Turn off Strict block first.</span>}
+          <button type="button" className="mp-chip studio-danger" disabled={!settings||busy} onClick={()=>{
+            setError('');setMessage('');
+            if(settings?.strictBlock){setRevokeLockedHint(true);return;}
+            setRevokeLockedHint(false);setConfirm('revoke');
+          }}>Revoke all activity access</button>
+        </div>
+      </Row>
     </Section>
     {message&&<p className="studio-system-feedback" role="status">{message}</p>}{!confirm&&error&&<p role="alert">{error}</p>}
     {confirm&&<Confirm id="studio-activity-confirmation" title={confirm==='clear'?'Clear local activity history?':'Revoke all activity access?'}
-      copy={confirm==='clear'?'Removes recorded activity from this profile.':'Reactivation requires your explicit permission. Lists, history and Slack are unchanged.'}
+      copy={confirm==='clear'?'Removes recorded activity from this profile.':'Reactivation requires your explicit permission. Lists, history, saved Daily Reports and Slack are unchanged.'}
       label={confirm==='clear'?'Confirm clear history':'Confirm revoke'} busy={busy} error={error} cancel={()=>{setConfirm(undefined);setError('');}}
       confirm={()=>void run(()=>window.minimaAskDot.ActivityAction(confirm),confirm==='clear'?'Local activity history cleared.':'All activity access revoked.')}/>}
   </>;
@@ -102,36 +131,9 @@ export function StudioPrivacy({snapshot,refresh}:{snapshot?:ActivitySnapshot;ref
 function SlackMark() {
   return <svg viewBox="0 0 40 40" aria-hidden="true">{['#36c5f0','#2eb67d','#ecb22e','#e01e5a'].map((color,i)=><g key={color} transform={'rotate('+i*90+' 20 20)'} fill={color} stroke="none"><rect x="1" y="11" width="18" height="8" rx="4"/><path d="M19 9h-4a4 4 0 1 1 4-4Z"/></g>)}</svg>;
 }
-export function StudioConnections({connections,snapshot,refresh,openPrivacy}:{connections:ReactNode;snapshot?:ActivitySnapshot;refresh:Refresh;openPrivacy?:()=>void}) {
-  const [open,setOpen]=useState(false);
-  const [ids,setIds]=useState<string>();
-  const [busy,setBusy]=useState(false);
-  const [message,setMessage]=useState('');
-  const legacy=Boolean(snapshot&&!supportsActivitySettings(snapshot.settings));
-  const pairing=legacy?undefined:snapshot?.browserPairing;
-  const registered=Boolean(pairing?.extensionIds.length);
+export function StudioConnections({connections}:{connections:ReactNode}) {
   return <>
-    <Notice icon={Link2} title="Connect on your terms">The private relay and optional browser extension have separate permissions.</Notice>
     <Section title="Learning companion"><div className="studio-system-service"><span className="studio-system-service-mark"><SlackMark/></span><div><h3>Slack</h3>{connections}</div></div></Section>
-    <Section title="Browser integration">{legacy&&<ActivityRestartNotice/>}<div className="studio-system-service"><span className="studio-system-service-mark"><Globe aria-hidden="true"/></span><div>
-      <h3>Browser extension <span className="studio-system-pill">{registered?'Extension ID saved':pairing?'Not set up':'Unavailable'}</span></h3>
-      <p>Use Minima Focus in Chrome or Edge to identify the active website. Keep private-window access off. {!snapshot?.settings.permissions.browser&&<>Grant <strong>Website activity permission</strong> in Privacy to set up pairing.</>}</p>
-    </div>{pairing&&<button type="button" className="mp-chip" aria-expanded={open} onClick={()=>{setOpen(!open);setMessage('');}}>Manage pairing</button>}</div>
-    {open&&pairing&&<form className="studio-system-form" onSubmit={event=>{
-      event.preventDefault();if(busy)return;
-      setBusy(true);setMessage('');
-      void window.minimaAskDot.ActivityPair(ids??pairing.extensionIds.join(', ')).then(result=>{refresh(result);setIds(undefined);setMessage('Extension IDs saved. Paste the pairing code into the extension to finish.');},()=>setMessage('Enter up to two valid Chrome or Edge extension IDs.')).finally(()=>setBusy(false));
-    }}>
-      <p>Copy an ID from the Minima Focus extension options. If you use both browsers, separate the IDs with a comma.</p>
-      <label>Extension IDs<input aria-label="Extension IDs" maxLength={70} value={ids??pairing.extensionIds.join(', ')} onChange={event=>setIds(event.currentTarget.value)}/></label>
-      <div className="studio-controls"><button type="submit" className="mp-chip studio-primary" disabled={busy}>Save extension IDs</button>
-        <button type="button" className="mp-chip" disabled={!registered||busy} onClick={()=>void window.minimaAskDot.ActivityCopyPairing()
-          .then(()=>setMessage('Pairing code copied. Paste it in Minima Focus extension options.'),()=>setMessage('Could not copy the pairing code.'))}>Copy pairing code</button>
-      </div>
-      {message&&<p role="status">{message}</p>}
-      {!snapshot?.settings.permissions.browser&&<p>Grant website activity permission in Privacy or when turning on monitoring.</p>}
-    </form>}</Section>
-    <Section title="Permissions"><Row icon={Shield} title="Manage access" detail="Review what Minima can see and share."><Next label="Manage access" action={openPrivacy}/></Row></Section>
     <Section title="Coaching platforms"><Row icon={Link2} title="Vibrant Academy" detail="Not available in this settings release."><span className="studio-system-pill">Not connected</span></Row></Section>
   </>;
 }
@@ -312,8 +314,8 @@ export function StudioAbout({version}:{version?:string}) {
       <section><h3>Stored on this device</h3><p>Your profile and preferences, saved conversations, learning memories, cached narration, and any activity history you choose to record. Activity history is kept locally for up to 60 days and can be cleared at any time. Manage conversations in History, memories in Memory, and cached audio in Storage &amp; data.</p></section>
       <section><h3>Tutoring and learning memory</h3><p>To ask Dot from the board, connect Slack in <strong>Connections</strong>. Minima sends your question and, when relevant, a short excerpt of the previous exchange to the configured private Slack conversation. With memory enabled through that connection, Minima can share a compact learning profile or selected memories relevant to the question, not the whole knowledge graph. This text relay does not send files, screenshots, or raw audio. Clearing local data does not delete messages already sent to Slack.</p></section>
       <section><h3>Narration and dictation</h3><p>To hear a voice preview, use Read aloud, or hear Live teaching, configure the voice service. If audio is not cached locally, Minima sends the narration text and voice settings to the configured speech service. Device voice typing is handled by Windows and starts only when you request it. Review the transcript before sending it as a prompt.</p></section>
-      <section><h3>Focus and activity tracking</h3><p>Monitoring is off by default. If enabled and permitted, Minima records active app names or site domains, time spent and activity classifications. Website tracking requires the paired browser extension. Private browsing is excluded. YouTube Smart monitoring checks the title and channel locally without including them in activity history. Minima does not record window titles, keystrokes, clipboard contents or screenshots.</p></section>
-      <section><h3>Optional reminders, restrictions, and sharing</h3><p>Reminders and blocking only act on your distraction list. Never track exclusions take priority. Dot can receive relevant activity totals when you allow it per message or select Allow always. Raw app and browsing history stays on this device. Manage that access in Privacy &amp; permissions.</p></section>
+      <section><h3>Focus and activity tracking</h3><p>Monitoring is off by default. If enabled and permitted, Minima records active app names or site domains, time spent and activity classifications. Website tracking requires the Minima browser extension. Private windows are excluded unless you allow Minima Focus Link in Incognito or InPrivate in the browser. When enabled, private visits count in local Activity and can contribute to Daily Report totals if you opt in. YouTube Smart monitoring checks the title and channel locally without including them in activity history. Minima does not record window titles, keystrokes, clipboard contents or screenshots.</p></section>
+      <section><h3>Reminders, blocking, and Daily Reports</h3><p>Reminders and blocking only act on your distraction list. Never track exclusions take priority. Raw app and browsing history stays on this device. If you enable Daily Reports, Minima shares the previous day’s activity totals and learning memory updates with your Dot through the private Slack connection. Nothing is sent to parents or other people.</p></section>
     </dialog>
   </>;
 }

@@ -24,6 +24,8 @@
 .studio-settings .studio-system-next{width:32px;height:32px;border-radius:8px;color:var(--studio-muted);display:grid;place-items:center}
 .studio-settings .studio-system-next:hover{color:var(--studio-accent);background:var(--studio-tint)}
 .studio-settings .studio-system-feedback{color:var(--studio-mint)}
+.studio-settings .studio-switch-side{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0}
+.studio-settings .studio-switch-hint{font-size:12px;line-height:1.25;color:var(--studio-coral);max-width:12rem}
 .studio-settings .studio-system-about{--studio-cover:#1b3833;isolation:isolate;position:relative;overflow:hidden;display:grid;place-items:center start;background:var(--studio-cover);color:var(--studio-ink);min-height:clamp(145px,24vh,220px);padding:22px clamp(17px,3.5vw,42px);border:1px solid var(--studio-line);border-radius:17px;box-shadow:0 6px 13px #00131118}
 .studio-settings[data-theme=day] .studio-system-about{--studio-cover:#f6efd9}
 .studio-settings .studio-system-about .studio-system-landscape{position:absolute;inset:0 0 0 auto;width:69%;height:100%;z-index:-1;background:url('./assets/studio-settings/about-landscape-night.png') center/100% 100% no-repeat;mask-image:linear-gradient(90deg,transparent,#000 26%);pointer-events:none}
@@ -66,3 +68,4 @@
 .studio-system-form :is(input,textarea){border:1px solid var(--studio-edge);border-radius:9px;background:var(--studio-well);color:var(--studio-ink);padding:8px 10px;font:inherit;width:100%;box-sizing:border-box}
 .studio-system-form textarea{resize:vertical}
 .studio-system-form p{margin:0;color:var(--studio-muted);font-size:.86rem}
+.studio-system-form .studio-system-inline-error{padding:8px 10px;border-inline-start:2px solid var(--studio-coral);border-radius:6px;background:var(--studio-well);color:var(--studio-ink);overflow-wrap:anywhere}

@@ -46,7 +46,7 @@ function start() {
     { label: 'Open private board', click: open },
     { label: 'Disable blocking', click: () => openBoard?.disableBlocking() },
     { type: 'separator' },
-    { label: 'Quit Minima Board', click: () => app.quit() },
+    { label: 'Quit '+NAME, click: () => app.quit() },
   ]));
   tray.on('click', open);
   open();

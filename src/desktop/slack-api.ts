@@ -53,6 +53,7 @@ export async function verifySlackOwner(api: SlackApi, target: SlackTarget, token
 export async function askSlackDot(
   api: SlackApi, target: SlackTarget, token: string, input: unknown, signal: AbortSignal,
   wait: (ms: number, stop: AbortSignal) => Promise<void> = (ms, stop) => sleep(ms, undefined, { signal: stop }),
+  accept: (reply:string)=>boolean = ()=>true,
 ): Promise<string> {
   if (typeof input !== 'string' || input.length > ASK_DOT_MAX || !input.trim()) throw new SlackError('bad_prompt');
   signal.throwIfAborted();
@@ -88,7 +89,7 @@ export async function askSlackDot(
         for (const item of body.messages) {
           if (item && item.user === target.dotId && item.thread_ts === root
             && typeof item.ts === 'string' && timestamp.test(item.ts) && item.ts > root
-            && typeof item.text === 'string' && item.text.trim()) return item.text.slice(0, 40_000);
+            && typeof item.text === 'string' && item.text.trim() && accept(item.text.slice(0,40_000))) return item.text.slice(0, 40_000);
         }
       }
       const meta = body.response_metadata;

@@ -24,35 +24,7 @@ const escapeSlack = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, 
 const numericTs = (raw: string) => BigInt(raw.replace('.', ''));
 const only = (value: Record<string, unknown>, attrs: string[]) => Object.keys(value).every(k => attrs.includes(k));
 
-export type ActivitySummaryPeriod = 'today' | 'week';
-export interface ActivitySummary {
-  period: ActivitySummaryPeriod;
-  observedMinutes: number;
-  productiveMinutes: number;
-  distractingMinutes: number;
-  neutralMinutes: number;
-  uncertainMinutes: number;
-  switches: number;
-}
-
-/** Copy only coarse metrics. Never serialize a caller's activity object directly. */
-function coarseActivity(period: ActivitySummaryPeriod, raw: unknown): ActivitySummary | undefined {
-  if (!record(raw)) return;
-  const max = period === 'today' ? 1440 : 10_080;
-  const { observedMinutes, productiveMinutes, distractingMinutes, neutralMinutes, uncertainMinutes, switches } = raw;
-  const minutes = (value: unknown): value is number => typeof value === 'number'
-    && Number.isFinite(value) && value >= 0 && value <= max;
-  if (!minutes(observedMinutes) || !minutes(productiveMinutes) || !minutes(distractingMinutes)
-    || !minutes(neutralMinutes) || !minutes(uncertainMinutes)
-    || typeof switches !== 'number' || !Number.isSafeInteger(switches) || switches < 0 || switches > 1_000_000) return;
-  return { period, observedMinutes: Math.round(observedMinutes), productiveMinutes: Math.round(productiveMinutes),
-    distractingMinutes: Math.round(distractingMinutes), neutralMinutes: Math.round(neutralMinutes),
-    uncertainMinutes: Math.round(uncertainMinutes), switches };
-}
-
 export interface SlackMemoryAdapter {
-  /** Only supply for the expressly authorized turn. The callback must recheck current permission. */
-  activitySummary?(period: ActivitySummaryPeriod): unknown;
   verifyPrivate(signal: AbortSignal): Promise<void>;
   profile(): MemoryEntry[];
   search(filter: MemorySearch): MemoryResult;
@@ -154,7 +126,6 @@ export async function askSlackMemory(
   }
   if (typeof previous === 'string' && previous.trim()) request.context = previous.trim().slice(0, 330);
   if (teaching) request.teaching = teaching;
-  if (mem.activitySummary) request.activitySummary = true;
   if (envelope(REQUEST, request).length > MAX_WIRE) delete request.context;
   if (envelope(REQUEST, request).length > MAX_WIRE) delete request.profile;
   const wire = envelope(REQUEST, request);
@@ -162,7 +133,6 @@ export async function askSlackMemory(
   await mem.verifyPrivate(signal);
   const root = await post(api, channel, token, wire, signal);
   const replied = new Set<string>();
-  let activityTried = false;
   let oldest = root;
   let cursor = '';
   let delay = POLL_DELAY;
@@ -196,25 +166,6 @@ export async function askSlackMemory(
         if (!value || value.rid !== rid || !only(value, ['rid', 'qid', 'filter'])
           || typeof value.qid !== 'string' || !safeQueryId.test(value.qid)
           || replied.has(value.qid) || replied.size >= MAX_SEARCHES) continue;
-        const activityFilter = value.filter;
-        if (record(activityFilter) && 'activity' in activityFilter) {
-          if (!only(activityFilter, ['activity']) || activityTried
-            || (activityFilter.activity !== 'today' && activityFilter.activity !== 'week')) continue;
-          activityTried = true;
-          replied.add(value.qid);
-          if (replied.size > 1) await wait(1100, signal);
-          await mem.verifyPrivate(signal);
-          signal.throwIfAborted();
-          let activity: ActivitySummary | undefined;
-          try { activity = coarseActivity(activityFilter.activity, mem.activitySummary?.(activityFilter.activity)); }
-          catch { /* A local source failure must not reveal any data. */ }
-          const context = envelope(CONTEXT, {
-            rid, qid: value.qid, matches: [], relatedConcepts: [],
-            ...(activity ? {activity} : {activityUnavailable: true}),
-          });
-          await post(api, channel, token, context, signal, root);
-          continue;
-        }
         const parsed = memorySearchSchema.safeParse(value.filter);
         if (!parsed.success) continue;
         const f = parsed.data;

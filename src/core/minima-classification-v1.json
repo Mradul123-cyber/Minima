@@ -1,0 +1,1011 @@
+{
+  "schemaVersion": 1,
+  "seedVersion": 2,
+  "profile": "Minima • India / JEE • Windows",
+  "labels": [
+    "productive",
+    "distracting",
+    "uncertain"
+  ],
+  "fallback": "uncertain",
+  "policy": {
+    "matching": {
+      "web": "Use the active top-level HTTP(S) hostname. Lowercase it and strip the trailing dot. Check exactHosts first. A domain matches itself and subdomains at a dot boundary. Never search URLs, paths or titles for fragments.",
+      "windows": "Use case-insensitive exact matches on installed application names after trimming and collapsing whitespace. Resolve a unique installed identity to its local package ID or full executable path before activation. Treat ambiguous matches as uncertain. Never target shared hosts like browsers, Electron or Java by process name.",
+      "webApps": "Use verified origin for browser-backed web apps. Do not infer a site from a window title. Attribute foreground time once.",
+      "grouping": "Use id to group product totals. Keep app and website permissions, matches and student choices distinct."
+    },
+    "seed": {
+      "webDistracting": "Prepopulate on first run, even before a visit. On seed upgrades add new defaults only where the student has no explicit choice, exclusion or prior removal. Keep sites awaiting access pending until approved through the existing batch flow. No silent permission grants.",
+      "webProductive": "Classify when observed. Do not add productive resources to the distraction list.",
+      "windows": "Populate only when an app is detected locally and app access is granted.",
+      "studentChoices": "Preserve explicit student choices and removals across restarts, scans and seed upgrades. Never re-add removed defaults automatically. A removed distracting default falls back to uncertain unless the student chose a new label.",
+      "uncertain": "Offer individual and bulk classification in Activity. No reminders or blocks.",
+      "enforcement": "Send active defaults through the same rules as student additions. Respect monitoring, exclusions, granted access, Strict Block locks and existing shared daily allowance. Seed data never grants permission. Never overwrite student settings or record new activity on import."
+    },
+    "priority": [
+      "privacy and permission gates",
+      "explicit student choice or persisted removal",
+      "YouTube smart rule",
+      "predefined match",
+      "uncertain"
+    ]
+  },
+  "smartRules": [
+    {
+      "id": "youtube",
+      "name": "YouTube",
+      "exactHosts": [
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com"
+      ],
+      "mode": "existing_youtube_smart",
+      "inputs": [
+        "videoTitle",
+        "channelName"
+      ],
+      "localOnly": true,
+      "educationalOrSkill": "productive",
+      "confidentDistraction": "distracting",
+      "other": "uncertain",
+      "scope": "Only active video content with sufficient metadata. Other YouTube surfaces fall back to uncertain."
+    }
+  ],
+  "resources": [
+    {
+      "id": "instagram",
+      "name": "Instagram",
+      "classification": "distracting",
+      "group": "social",
+      "exactHosts": [
+        "instagram.com",
+        "www.instagram.com"
+      ],
+      "windowsDisplayNames": [
+        "Instagram"
+      ]
+    },
+    {
+      "id": "facebook",
+      "name": "Facebook",
+      "classification": "distracting",
+      "group": "social",
+      "exactHosts": [
+        "facebook.com",
+        "www.facebook.com",
+        "m.facebook.com",
+        "mbasic.facebook.com"
+      ],
+      "windowsDisplayNames": [
+        "Facebook"
+      ]
+    },
+    {
+      "id": "snapchat",
+      "name": "Snapchat",
+      "classification": "distracting",
+      "group": "social",
+      "exactHosts": [
+        "snapchat.com",
+        "www.snapchat.com",
+        "web.snapchat.com"
+      ],
+      "windowsDisplayNames": [
+        "Snapchat"
+      ]
+    },
+    {
+      "id": "x-social",
+      "name": "X",
+      "classification": "distracting",
+      "group": "social",
+      "exactHosts": [
+        "x.com",
+        "www.x.com",
+        "mobile.x.com",
+        "twitter.com",
+        "www.twitter.com",
+        "mobile.twitter.com"
+      ]
+    },
+    {
+      "id": "threads",
+      "name": "Threads",
+      "classification": "distracting",
+      "group": "social",
+      "exactHosts": [
+        "threads.com",
+        "www.threads.com",
+        "threads.net",
+        "www.threads.net"
+      ]
+    },
+    {
+      "id": "discord",
+      "name": "Discord",
+      "classification": "distracting",
+      "group": "social",
+      "exactHosts": [
+        "discord.com",
+        "www.discord.com",
+        "discord.gg",
+        "www.discord.gg",
+        "ptb.discord.com",
+        "canary.discord.com",
+        "discordapp.com",
+        "www.discordapp.com"
+      ],
+      "windowsDisplayNames": [
+        "Discord",
+        "Discord PTB",
+        "Discord Canary"
+      ]
+    },
+    {
+      "id": "telegram",
+      "name": "Telegram",
+      "classification": "distracting",
+      "group": "social",
+      "exactHosts": [
+        "telegram.org",
+        "www.telegram.org",
+        "web.telegram.org",
+        "webk.telegram.org",
+        "webz.telegram.org",
+        "weba.telegram.org",
+        "t.me",
+        "www.t.me",
+        "telegram.me",
+        "www.telegram.me"
+      ],
+      "windowsDisplayNames": [
+        "Telegram Desktop",
+        "Telegram"
+      ]
+    },
+    {
+      "id": "reddit",
+      "name": "Reddit",
+      "classification": "distracting",
+      "group": "social",
+      "exactHosts": [
+        "reddit.com",
+        "www.reddit.com",
+        "old.reddit.com",
+        "new.reddit.com",
+        "m.reddit.com",
+        "sh.reddit.com",
+        "np.reddit.com",
+        "redd.it",
+        "www.redd.it"
+      ],
+      "windowsDisplayNames": [
+        "Reddit"
+      ]
+    },
+    {
+      "id": "netflix",
+      "name": "Netflix",
+      "classification": "distracting",
+      "group": "streaming",
+      "exactHosts": [
+        "netflix.com",
+        "www.netflix.com"
+      ],
+      "windowsDisplayNames": [
+        "Netflix"
+      ]
+    },
+    {
+      "id": "prime-video",
+      "name": "Prime Video",
+      "classification": "distracting",
+      "group": "streaming",
+      "exactHosts": [
+        "primevideo.com",
+        "www.primevideo.com"
+      ],
+      "windowsDisplayNames": [
+        "Amazon Prime Video",
+        "Prime Video for Windows",
+        "Amazon Prime Video for Windows"
+      ]
+    },
+    {
+      "id": "jiohotstar",
+      "name": "JioHotstar",
+      "classification": "distracting",
+      "group": "streaming",
+      "exactHosts": [
+        "hotstar.com",
+        "www.hotstar.com"
+      ],
+      "windowsDisplayNames": [
+        "JioHotstar"
+      ]
+    },
+    {
+      "id": "sonyliv",
+      "name": "Sony LIV",
+      "classification": "distracting",
+      "group": "streaming",
+      "exactHosts": [
+        "sonyliv.com",
+        "www.sonyliv.com"
+      ],
+      "windowsDisplayNames": [
+        "Sony LIV",
+        "SonyLIV"
+      ]
+    },
+    {
+      "id": "zee5",
+      "name": "ZEE5",
+      "classification": "distracting",
+      "group": "streaming",
+      "exactHosts": [
+        "zee5.com",
+        "www.zee5.com"
+      ],
+      "windowsDisplayNames": [
+        "ZEE5"
+      ]
+    },
+    {
+      "id": "mx-player",
+      "name": "Amazon MX Player",
+      "classification": "distracting",
+      "group": "streaming",
+      "exactHosts": [
+        "mxplayer.in",
+        "www.mxplayer.in"
+      ]
+    },
+    {
+      "id": "crunchyroll",
+      "name": "Crunchyroll",
+      "classification": "distracting",
+      "group": "streaming",
+      "exactHosts": [
+        "crunchyroll.com",
+        "www.crunchyroll.com"
+      ],
+      "windowsDisplayNames": [
+        "Crunchyroll"
+      ]
+    },
+    {
+      "id": "twitch",
+      "name": "Twitch",
+      "classification": "distracting",
+      "group": "streaming",
+      "exactHosts": [
+        "twitch.tv",
+        "www.twitch.tv",
+        "m.twitch.tv"
+      ],
+      "windowsDisplayNames": [
+        "Twitch"
+      ]
+    },
+    {
+      "id": "kick",
+      "name": "Kick",
+      "classification": "distracting",
+      "group": "streaming",
+      "exactHosts": [
+        "kick.com",
+        "www.kick.com"
+      ]
+    },
+    {
+      "id": "poki",
+      "name": "Poki",
+      "classification": "distracting",
+      "group": "games",
+      "exactHosts": [
+        "poki.com",
+        "www.poki.com"
+      ]
+    },
+    {
+      "id": "crazygames",
+      "name": "CrazyGames",
+      "classification": "distracting",
+      "group": "games",
+      "exactHosts": [
+        "crazygames.com",
+        "www.crazygames.com"
+      ]
+    },
+    {
+      "id": "y8",
+      "name": "Y8",
+      "classification": "distracting",
+      "group": "games",
+      "exactHosts": [
+        "y8.com",
+        "www.y8.com"
+      ]
+    },
+    {
+      "id": "roblox",
+      "name": "Roblox",
+      "classification": "distracting",
+      "group": "games",
+      "exactHosts": [
+        "roblox.com",
+        "www.roblox.com",
+        "web.roblox.com"
+      ],
+      "windowsDisplayNames": [
+        "Roblox",
+        "Roblox Player",
+        "Roblox - Windows"
+      ]
+    },
+    {
+      "id": "steam",
+      "name": "Steam",
+      "classification": "distracting",
+      "group": "games",
+      "exactHosts": [
+        "store.steampowered.com",
+        "steamcommunity.com",
+        "www.steamcommunity.com"
+      ],
+      "windowsDisplayNames": [
+        "Steam"
+      ]
+    },
+    {
+      "id": "epic-games",
+      "name": "Epic Games Store",
+      "classification": "distracting",
+      "group": "games",
+      "exactHosts": [
+        "store.epicgames.com"
+      ],
+      "windowsDisplayNames": [
+        "Epic Games Launcher"
+      ]
+    },
+    {
+      "id": "valorant",
+      "name": "VALORANT",
+      "classification": "distracting",
+      "group": "games",
+      "windowsDisplayNames": [
+        "VALORANT"
+      ]
+    },
+    {
+      "id": "fortnite",
+      "name": "Fortnite",
+      "classification": "distracting",
+      "group": "games",
+      "windowsDisplayNames": [
+        "Fortnite"
+      ]
+    },
+    {
+      "id": "minecraft",
+      "name": "Minecraft",
+      "classification": "distracting",
+      "group": "games",
+      "windowsDisplayNames": [
+        "Minecraft",
+        "Minecraft Launcher",
+        "Minecraft for Windows",
+        "Minecraft: Java Edition",
+        "Minecraft for Windows 10"
+      ]
+    },
+    {
+      "id": "cs2",
+      "name": "Counter-Strike 2",
+      "classification": "distracting",
+      "group": "games",
+      "windowsDisplayNames": [
+        "Counter-Strike 2"
+      ]
+    },
+    {
+      "id": "pubg",
+      "name": "PUBG: Battlegrounds",
+      "classification": "distracting",
+      "group": "games",
+      "windowsDisplayNames": [
+        "PUBG: BATTLEGROUNDS"
+      ]
+    },
+    {
+      "id": "rocket-league",
+      "name": "Rocket League",
+      "classification": "distracting",
+      "group": "games",
+      "windowsDisplayNames": [
+        "Rocket League",
+        "Rocket League®"
+      ]
+    },
+    {
+      "id": "league-of-legends",
+      "name": "League of Legends",
+      "classification": "distracting",
+      "group": "games",
+      "windowsDisplayNames": [
+        "League of Legends"
+      ]
+    },
+    {
+      "id": "dota2",
+      "name": "Dota 2",
+      "classification": "distracting",
+      "group": "games",
+      "windowsDisplayNames": [
+        "Dota 2"
+      ]
+    },
+    {
+      "id": "gta5",
+      "name": "Grand Theft Auto V",
+      "classification": "distracting",
+      "group": "games",
+      "windowsDisplayNames": [
+        "Grand Theft Auto V",
+        "Grand Theft Auto V Legacy",
+        "Grand Theft Auto V Enhanced"
+      ]
+    },
+    {
+      "id": "call-of-duty",
+      "name": "Call of Duty",
+      "classification": "distracting",
+      "group": "games",
+      "windowsDisplayNames": [
+        "Call of Duty",
+        "Call of Duty®",
+        "Call of Duty: Warzone"
+      ]
+    },
+    {
+      "id": "jee-main",
+      "name": "JEE Main",
+      "classification": "productive",
+      "group": "exams-and-curriculum",
+      "domains": [
+        "jeemain.nta.nic.in"
+      ]
+    },
+    {
+      "id": "jee-advanced",
+      "name": "JEE Advanced",
+      "classification": "productive",
+      "group": "exams-and-curriculum",
+      "domains": [
+        "jeeadv.ac.in"
+      ]
+    },
+    {
+      "id": "nta",
+      "name": "National Testing Agency",
+      "classification": "productive",
+      "group": "exams-and-curriculum",
+      "domains": [
+        "nta.ac.in"
+      ]
+    },
+    {
+      "id": "ncert",
+      "name": "NCERT",
+      "classification": "productive",
+      "group": "exams-and-curriculum",
+      "domains": [
+        "ncert.nic.in"
+      ]
+    },
+    {
+      "id": "cbse",
+      "name": "CBSE",
+      "classification": "productive",
+      "group": "exams-and-curriculum",
+      "domains": [
+        "cbse.gov.in",
+        "cbseacademic.nic.in"
+      ]
+    },
+    {
+      "id": "diksha",
+      "name": "DIKSHA",
+      "classification": "productive",
+      "group": "exams-and-curriculum",
+      "domains": [
+        "diksha.gov.in"
+      ]
+    },
+    {
+      "id": "swayam",
+      "name": "SWAYAM",
+      "classification": "productive",
+      "group": "exams-and-curriculum",
+      "domains": [
+        "swayam.gov.in"
+      ]
+    },
+    {
+      "id": "nptel",
+      "name": "NPTEL",
+      "classification": "productive",
+      "group": "exams-and-curriculum",
+      "domains": [
+        "nptel.ac.in"
+      ]
+    },
+    {
+      "id": "vibrant",
+      "name": "Vibrant Academy",
+      "classification": "productive",
+      "group": "coaching-and-practice",
+      "domains": [
+        "vibrantacademy.com"
+      ]
+    },
+    {
+      "id": "pw",
+      "name": "Physics Wallah",
+      "classification": "productive",
+      "group": "coaching-and-practice",
+      "domains": [
+        "pw.live"
+      ]
+    },
+    {
+      "id": "allen",
+      "name": "ALLEN",
+      "classification": "productive",
+      "group": "coaching-and-practice",
+      "domains": [
+        "allen.in",
+        "allen.ac.in"
+      ]
+    },
+    {
+      "id": "aakash",
+      "name": "Aakash Institute",
+      "classification": "productive",
+      "group": "coaching-and-practice",
+      "domains": [
+        "aakash.ac.in"
+      ]
+    },
+    {
+      "id": "unacademy",
+      "name": "Unacademy",
+      "classification": "productive",
+      "group": "coaching-and-practice",
+      "domains": [
+        "unacademy.com"
+      ]
+    },
+    {
+      "id": "vedantu",
+      "name": "Vedantu",
+      "classification": "productive",
+      "group": "coaching-and-practice",
+      "domains": [
+        "vedantu.com"
+      ]
+    },
+    {
+      "id": "mathongo",
+      "name": "MathonGo",
+      "classification": "productive",
+      "group": "coaching-and-practice",
+      "domains": [
+        "mathongo.com"
+      ]
+    },
+    {
+      "id": "marks",
+      "name": "MARKS",
+      "classification": "productive",
+      "group": "coaching-and-practice",
+      "domains": [
+        "getmarks.app"
+      ]
+    },
+    {
+      "id": "quizrr",
+      "name": "Quizrr",
+      "classification": "productive",
+      "group": "coaching-and-practice",
+      "domains": [
+        "quizrr.in"
+      ]
+    },
+    {
+      "id": "examgoal",
+      "name": "ExamGOAL",
+      "classification": "productive",
+      "group": "coaching-and-practice",
+      "domains": [
+        "examgoal.com"
+      ]
+    },
+    {
+      "id": "embibe",
+      "name": "EMBIBE",
+      "classification": "productive",
+      "group": "coaching-and-practice",
+      "domains": [
+        "embibe.com"
+      ]
+    },
+    {
+      "id": "doubtnut",
+      "name": "Doubtnut",
+      "classification": "productive",
+      "group": "coaching-and-practice",
+      "domains": [
+        "doubtnut.com"
+      ]
+    },
+    {
+      "id": "byjus",
+      "name": "BYJU'S",
+      "classification": "productive",
+      "group": "coaching-and-practice",
+      "domains": [
+        "byjus.com"
+      ]
+    },
+    {
+      "id": "testbook",
+      "name": "Testbook",
+      "classification": "productive",
+      "group": "coaching-and-practice",
+      "domains": [
+        "testbook.com"
+      ]
+    },
+    {
+      "id": "khan",
+      "name": "Khan Academy",
+      "classification": "productive",
+      "group": "courses",
+      "domains": [
+        "khanacademy.org"
+      ]
+    },
+    {
+      "id": "coursera",
+      "name": "Coursera",
+      "classification": "productive",
+      "group": "courses",
+      "domains": [
+        "coursera.org"
+      ]
+    },
+    {
+      "id": "edx",
+      "name": "edX",
+      "classification": "productive",
+      "group": "courses",
+      "domains": [
+        "edx.org"
+      ]
+    },
+    {
+      "id": "mit-ocw",
+      "name": "MIT OpenCourseWare",
+      "classification": "productive",
+      "group": "courses",
+      "domains": [
+        "ocw.mit.edu"
+      ]
+    },
+    {
+      "id": "udemy",
+      "name": "Udemy",
+      "classification": "productive",
+      "group": "courses",
+      "domains": [
+        "udemy.com"
+      ]
+    },
+    {
+      "id": "freecodecamp",
+      "name": "freeCodeCamp",
+      "classification": "productive",
+      "group": "courses",
+      "domains": [
+        "freecodecamp.org"
+      ]
+    },
+    {
+      "id": "duolingo",
+      "name": "Duolingo",
+      "classification": "productive",
+      "group": "courses",
+      "domains": [
+        "duolingo.com"
+      ]
+    },
+    {
+      "id": "desmos",
+      "name": "Desmos",
+      "classification": "productive",
+      "group": "math-and-science",
+      "domains": [
+        "desmos.com"
+      ]
+    },
+    {
+      "id": "geogebra",
+      "name": "GeoGebra",
+      "classification": "productive",
+      "group": "math-and-science",
+      "domains": [
+        "geogebra.org"
+      ],
+      "windowsDisplayNames": [
+        "GeoGebra",
+        "GeoGebra Classic",
+        "GeoGebra Classic 5",
+        "GeoGebra Classic 6",
+        "GeoGebra Calculator Suite",
+        "GeoGebra Graphing Calculator"
+      ]
+    },
+    {
+      "id": "phet",
+      "name": "PhET",
+      "classification": "productive",
+      "group": "math-and-science",
+      "domains": [
+        "phet.colorado.edu"
+      ]
+    },
+    {
+      "id": "wolfram-alpha",
+      "name": "WolframAlpha",
+      "classification": "productive",
+      "group": "math-and-science",
+      "domains": [
+        "wolframalpha.com"
+      ]
+    },
+    {
+      "id": "minecraft-edu",
+      "name": "Minecraft Education",
+      "classification": "productive",
+      "group": "math-and-science",
+      "exactHosts": [
+        "education.minecraft.net"
+      ],
+      "windowsDisplayNames": [
+        "Minecraft Education",
+        "Minecraft: Education Edition"
+      ]
+    },
+    {
+      "id": "octave",
+      "name": "GNU Octave",
+      "classification": "productive",
+      "group": "math-and-science",
+      "domains": [
+        "octave.org"
+      ],
+      "windowsDisplayNames": [
+        "GNU Octave"
+      ]
+    },
+    {
+      "id": "minima",
+      "name": "Minima",
+      "classification": "productive",
+      "group": "study-and-creation",
+      "selfApp": true
+    },
+    {
+      "id": "anki",
+      "name": "Anki",
+      "classification": "productive",
+      "group": "study-and-creation",
+      "domains": [
+        "ankiweb.net"
+      ],
+      "windowsDisplayNames": [
+        "Anki"
+      ]
+    },
+    {
+      "id": "overleaf",
+      "name": "Overleaf",
+      "classification": "productive",
+      "group": "study-and-creation",
+      "domains": [
+        "overleaf.com"
+      ]
+    },
+    {
+      "id": "zotero",
+      "name": "Zotero",
+      "classification": "productive",
+      "group": "study-and-creation",
+      "windowsDisplayNames": [
+        "Zotero"
+      ]
+    },
+    {
+      "id": "obsidian",
+      "name": "Obsidian",
+      "classification": "productive",
+      "group": "study-and-creation",
+      "windowsDisplayNames": [
+        "Obsidian"
+      ]
+    },
+    {
+      "id": "notion",
+      "name": "Notion",
+      "classification": "productive",
+      "group": "study-and-creation",
+      "exactHosts": [
+        "notion.so",
+        "www.notion.so",
+        "notion.com",
+        "www.notion.com"
+      ],
+      "windowsDisplayNames": [
+        "Notion"
+      ]
+    },
+    {
+      "id": "onenote",
+      "name": "OneNote",
+      "classification": "productive",
+      "group": "study-and-creation",
+      "exactHosts": [
+        "onenote.com",
+        "www.onenote.com"
+      ],
+      "windowsDisplayNames": [
+        "Microsoft OneNote",
+        "OneNote",
+        "OneNote for Windows 10"
+      ]
+    },
+    {
+      "id": "word",
+      "name": "Microsoft Word",
+      "classification": "productive",
+      "group": "study-and-creation",
+      "windowsDisplayNames": [
+        "Microsoft Word"
+      ]
+    },
+    {
+      "id": "excel",
+      "name": "Microsoft Excel",
+      "classification": "productive",
+      "group": "study-and-creation",
+      "windowsDisplayNames": [
+        "Microsoft Excel"
+      ]
+    },
+    {
+      "id": "powerpoint",
+      "name": "Microsoft PowerPoint",
+      "classification": "productive",
+      "group": "study-and-creation",
+      "windowsDisplayNames": [
+        "Microsoft PowerPoint"
+      ]
+    },
+    {
+      "id": "classroom",
+      "name": "Google Classroom",
+      "classification": "productive",
+      "group": "study-and-creation",
+      "exactHosts": [
+        "classroom.google.com"
+      ]
+    },
+    {
+      "id": "google-docs",
+      "name": "Google Docs, Sheets and Slides",
+      "classification": "productive",
+      "group": "study-and-creation",
+      "exactHosts": [
+        "docs.google.com",
+        "sheets.google.com",
+        "slides.google.com"
+      ]
+    },
+    {
+      "id": "leetcode",
+      "name": "LeetCode",
+      "classification": "productive",
+      "group": "programming",
+      "domains": [
+        "leetcode.com"
+      ]
+    },
+    {
+      "id": "hackerrank",
+      "name": "HackerRank",
+      "classification": "productive",
+      "group": "programming",
+      "domains": [
+        "hackerrank.com"
+      ]
+    },
+    {
+      "id": "codeforces",
+      "name": "Codeforces",
+      "classification": "productive",
+      "group": "programming",
+      "domains": [
+        "codeforces.com"
+      ]
+    },
+    {
+      "id": "codechef",
+      "name": "CodeChef",
+      "classification": "productive",
+      "group": "programming",
+      "domains": [
+        "codechef.com"
+      ]
+    },
+    {
+      "id": "codecademy",
+      "name": "Codecademy",
+      "classification": "productive",
+      "group": "programming",
+      "domains": [
+        "codecademy.com"
+      ]
+    },
+    {
+      "id": "vscode",
+      "name": "Visual Studio Code",
+      "classification": "productive",
+      "group": "programming",
+      "exactHosts": [
+        "vscode.dev"
+      ],
+      "windowsDisplayNames": [
+        "Microsoft Visual Studio Code",
+        "Visual Studio Code",
+        "Microsoft Visual Studio Code (User)"
+      ]
+    },
+    {
+      "id": "pycharm",
+      "name": "PyCharm",
+      "classification": "productive",
+      "group": "programming",
+      "windowsDisplayNames": [
+        "PyCharm",
+        "PyCharm Community Edition",
+        "JetBrains PyCharm",
+        "PyCharm Professional Edition"
+      ]
+    },
+    {
+      "id": "intellij",
+      "name": "IntelliJ IDEA",
+      "classification": "productive",
+      "group": "programming",
+      "windowsDisplayNames": [
+        "IntelliJ IDEA",
+        "IntelliJ IDEA Community Edition",
+        "IntelliJ IDEA Ultimate"
+      ]
+    }
+  ]
+}

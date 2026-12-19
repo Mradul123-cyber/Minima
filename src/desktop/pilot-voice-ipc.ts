@@ -27,7 +27,8 @@ function voiceKey() {
 
 export function installPilotVoice(authorize:(e:IpcMainInvokeEvent)=>void, getOwner:()=>string, getWindow:()=>BrowserWindow|undefined) {
   let service: ReturnType<typeof createPilotVoice> | undefined;
-  const getService=()=>service ??= createPilotVoice(app.getPath('userData'),voiceKey);
+  const configuredKey=voiceKey;
+  const getService=()=>service ??= createPilotVoice(app.getPath('userData'),configuredKey);
   const active=new Map<string,{stop:AbortController; conversation:string;owner:string}>();
   const prefFile=(owner:string)=>join(app.getPath('userData'),'voice-prefs-'+createHash('sha256').update(owner).digest('hex').slice(0,24)+'.json');
   function readPrefs(owner:string):VoicePrefs {
@@ -130,7 +131,7 @@ export function installPilotVoice(authorize:(e:IpcMainInvokeEvent)=>void, getOwn
     writeFileSync(temp,JSON.stringify(prefs),'utf8');
     renameSync(temp,path);
   });
-  ipcMain.handle('ask-dot:voice-configured',e=>{authorize(e);return Boolean(voiceKey());});
+  ipcMain.handle('ask-dot:voice-configured',e=>{authorize(e);return Boolean(configuredKey());});
   ipcMain.handle('ask-dot:voice-stats',e=>{authorize(e);return getService().stats(getOwner());});
   ipcMain.handle('ask-dot:voice-dictation',e=>{
     authorize(e);
@@ -154,7 +155,7 @@ export function installPilotVoice(authorize:(e:IpcMainInvokeEvent)=>void, getOwn
     } catch(error) {
       const code=error instanceof Error ? error.message.toLowerCase() : '';
       const msg=stop.signal.aborted ? 'Audio was cancelled.' :
-        !voiceKey() ? 'Audio is not configured. Set the tts-cache-router key for this Minima profile.' :
+        !configuredKey() ? 'Audio is not configured. Set the tts-cache-router key for this Minima profile.' :
         /credit|402|balance/.test(code) ? 'Voice credits are unavailable. The board answer is still available.' :
         'The voice service could not finish this segment. The board answer is still available.';
       return {ok:false,error:msg};

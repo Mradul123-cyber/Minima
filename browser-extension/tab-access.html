@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Allow tab access · Minima</title>
+  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="tab-access.css">
+</head>
+<body class="tab-access-review">
+  <main aria-labelledby="title">
+    <p class="label">MINIMA · FOCUS</p>
+    <h1 id="title">Allow tab access?</h1>
+    <p>Minima Focus Link needs tab access to report the active site to Minima on this device. You can remove access in your browser at any time.</p>
+    <p role="status" id="status">Checking the request from Minima Desktop…</p>
+    <div class="tab-access-actions">
+      <button id="cancel" type="button">Cancel</button>
+      <button id="allow" type="button" disabled>Allow tab access</button>
+    </div>
+  </main>
+  <script src="tab-access.js"></script>
+</body>
+</html>

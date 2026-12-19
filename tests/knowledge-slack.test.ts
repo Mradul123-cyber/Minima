@@ -187,80 +187,28 @@ test('backs off on read rate-limits, handles reply pagination, never resends wri
 });
 
 
-test('an authorized activity summary is pulled only when explicitly requested and strips raw data', async () => {
+test('ordinary chat never offers or sends activity data even when Dot requests it', async () => {
   let req: Record<string, unknown> = {};
   let reads = 0;
-  let summaryReads = 0;
-  let context: Record<string, unknown> | undefined;
+  let posts = 0;
   const api: SlackApi = async (method, params) => {
     if (method === 'chat.postMessage') {
-      if (params.thread_ts) {
-        assert.equal(params.thread_ts,root);
-        context = readEnvelope(params.text ?? '');
-        return {channel:target.pilotChannelId,ts:ts(11)};
-      }
+      posts++;
+      assert.equal(params.thread_ts,undefined);
       req = readEnvelope(params.text ?? '');
-      assert.equal(summaryReads,0);
-      assert.equal(req.activitySummary,true);
+      assert.equal(req.activitySummary,undefined);
       assert.equal(req.activity,undefined);
       return {channel:target.pilotChannelId,ts:root};
     }
     if (!reads++) return {messages:[
-      message(wire('MINIMA_KG_SEARCH_V1',{rid:'wrong',qid:'other',filter:{activity:'today'}}),2),
-      message(wire('MINIMA_KG_SEARCH_V1',{rid:req.rid,qid:'raw',filter:{activity:'today',titles:true}}),3),
       message(wire('MINIMA_KG_SEARCH_V1',{rid:req.rid,qid:'day',filter:{activity:'today'}}),4),
-      message(wire('MINIMA_KG_SEARCH_V1',{rid:req.rid,qid:'week',filter:{activity:'week'}}),5),
+      message(wire('MINIMA_KG_SEARCH_V1',{rid:req.rid,qid:'week',filter:{activity:'week',concept:'Vectors'}}),5),
     ]};
-    return {messages:[message(wire('MINIMA_KG_FINAL_V1',{rid:req.rid,board:'Reach a concrete study milestone.'}),12)]};
+    return {messages:[message(wire('MINIMA_KG_FINAL_V1',{rid:req.rid,board:'Study suggestion without activity.'}),12)]};
   };
   const out = await askSlackMemory(api,target,'token','How can I focus?',undefined,false,stub({
-    activitySummary: period => {
-      summaryReads++;
-      assert.equal(period,'today');
-      return { observedMinutes:63, productiveMinutes:31.5, distractingMinutes:8, neutralMinutes:14,
-        uncertainMinutes:9.5, confirmedFocusMinutes:28, switches:7, sites:['private.example'], windowTitles:['private note'] };
-    },
     search: () => { assert.fail('Activity request reached memory search'); },
   }),signal(),immediately);
-  assert.equal(out,'Reach a concrete study milestone.');
-  assert.equal(summaryReads,1);
-  assert.deepEqual(context,{rid:req.rid,qid:'day',matches:[],relatedConcepts:[],activity:{
-    period:'today',observedMinutes:63,productiveMinutes:32,distractingMinutes:8,neutralMinutes:14,
-    uncertainMinutes:10,switches:7,
-  }});
-});
-
-test('no activity leaves Minima when sharing was not granted or was revoked while awaiting Dot', async () => {
-  for (const enabled of [false,true]) {
-    let rid = '';
-    let reads = 0;
-    let checks = 0;
-    let summaryReads = 0;
-    let allowed = enabled;
-    const contexts: unknown[] = [];
-    const api: SlackApi = async (method, params) => {
-      if (method === 'chat.postMessage') {
-        const req = readEnvelope(params.text ?? '');
-        if (params.thread_ts) {
-          contexts.push(req);
-          return {channel:target.pilotChannelId,ts:ts(11)};
-        }
-        assert.equal(req.activitySummary, enabled ? true : undefined);
-        rid = req.rid;
-        return {channel:target.pilotChannelId,ts:root};
-      }
-      if (!reads++) return {messages:[message(wire('MINIMA_KG_SEARCH_V1',{rid,qid:'today',filter:{activity:'today'}}),4)]};
-      return {messages:[message(wire('MINIMA_KG_FINAL_V1',{rid,board:'Study suggestion without activity.'}),12)]};
-    };
-    const out = await askSlackMemory(api,target,'token','Question',undefined,false,stub({
-      verifyPrivate:async () => { if (++checks === 2) allowed = false; },
-      ...(enabled ? {activitySummary: () => {
-        summaryReads++;
-        return allowed ? { history:['private data'] } : undefined;
-      }} : {}),
-    }),signal(),immediately);
-    assert.equal(out,'Study suggestion without activity.');
-    assert.equal(summaryReads,enabled ? 1 : 0);
-    assert.deepEqual(contexts,[{rid,qid:'today',matches:[],relatedConcepts:[],activityUnavailable:true}]);
-  }
+  assert.equal(out,'Study suggestion without activity.');
+  assert.equal(posts,1);
 });

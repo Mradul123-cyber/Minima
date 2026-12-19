@@ -64,17 +64,16 @@ export default function AskDot() {
   const boardTouched=useRef(false);
   const studioOpen=Boolean(studio);
   const [activity,setActivity]=useState<ActivitySnapshot>();
-  const [shareActivity,setShareActivity]=useState(false);
-  const [overrideMinutes,setOverrideMinutes]=useState('5');
   const onActivityAction=(action:ActivityAction)=>void window.minimaAskDot.ActivityAction(action).then(setActivity).catch(()=>setNotice('Minima could not change the activity setting.'));
   useEffect(()=>{
     let mounted=true;
     const poll=()=>void window.minimaAskDot.Activity?.().then(s=>{if(mounted)setActivity(s);}).catch(()=>{});
     poll();
     const timer=window.setInterval(poll,studioOpen ? 3000 : 5000);
-    return ()=>{mounted=false;window.clearInterval(timer);};
+    const visible=()=>{if(!document.hidden)poll();};
+    window.addEventListener('focus',poll);document.addEventListener('visibilitychange',visible);
+    return ()=>{mounted=false;window.clearInterval(timer);window.removeEventListener('focus',poll);document.removeEventListener('visibilitychange',visible);};
   },[studioOpen]);
-  const sharingMode=activity?.settings.permissions.sharing;
   const [memoryRelay, setMemoryRelay] = useState<'connected' | 'needs-permission' | 'off'>('off');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState<'connect' | 'send'>();
@@ -324,10 +323,9 @@ export default function AskDot() {
     updateChat(id, c => ({ ...c, turns: [...c.turns, { id:turnId, prompt: text }] }));
     const mode={live:teaching && !fixed,reveal:instant};
     setInstant(false);
-    setShareActivity(false);
     let outcome: Turn;
     try {
-      const res = await window.minimaAskDot.Send(text, context, turnIndex === 0,mode,sharingMode==='ask'&&shareActivity);
+      const res = await window.minimaAskDot.Send(text, context, turnIndex === 0,mode);
       outcome = res.ok ? { id:turnId,prompt: text, reply: res.text } : { id:turnId,prompt: text, error: res.error };
       setStatus(await window.minimaAskDot.Status().catch(() => status));
     } catch { outcome = { id:turnId,prompt: text, error: 'Could not confirm the reply. Check the private Slack thread before trying again.' }; }
@@ -409,7 +407,6 @@ export default function AskDot() {
           {[...new Set([voicePlaybackSpeed.min,.75,1,1.25,1.5,voicePlaybackSpeed.max,voicePrefs.speed])].sort((a,b)=>a-b).map(v=><option key={v} value={v}>{v}×</option>)}
         </select></label>}
       </div>
-      {sharingMode==='ask'&&<label className="mp-status"><input type="checkbox" checked={shareActivity} onChange={e=>setShareActivity(e.target.checked)}/> Let Dot request activity totals for this message</label>}
       {activity?.intervention?.action==='remind'&&<section className="mp-activity-prompt" aria-label="Distraction reminder">
         <span>You’ve spent time on {activity.intervention.target}. Ready to get back to studying?</span>
         <div><button className="mp-chip" type="button" onClick={()=>onActivityAction('resume')}>Dismiss reminder</button></div>
@@ -418,11 +415,6 @@ export default function AskDot() {
         <strong>{activity.intervention.target} was blocked</strong>
         <div>
           <button className="mp-chip" type="button" onClick={()=>onActivityAction('resume')}>Back to study</button>
-          {[5,15,30].map(minutes=><button className="mp-chip" type="button" key={minutes} onClick={()=>onActivityAction({kind:'override',minutes})}>Allow {minutes} min</button>)}
-          <form onSubmit={event=>{event.preventDefault();const minutes=Number(overrideMinutes);if(Number.isInteger(minutes)&&minutes>=1&&minutes<=30)onActivityAction({kind:'override',minutes});}}>
-            <input aria-label="Custom allow minutes" type="number" min={1} max={30} step={1} required value={overrideMinutes} onChange={event=>setOverrideMinutes(event.currentTarget.value)}/>
-            <button className="mp-chip" type="submit">Allow custom minutes</button>
-          </form>
         </div>
       </section>}
       {activity?.smartYoutube&&<section className="mp-activity-prompt" aria-label="Correct YouTube classification">

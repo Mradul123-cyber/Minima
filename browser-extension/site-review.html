@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Minima · Review site access</title><link rel="stylesheet" href="approval.css">
+<main id="site-approval" aria-labelledby="site-approval-heading">
+  <div class="approval-brand">
+    <svg viewBox="0 0 35 26" aria-hidden="true" focusable="false">
+      <path d="M2 22C6 16 9 6 11 4C12 3 10 13 10 20C10 23 12 19 14 16L23 3C24 2 21 10 20 17C18 28 27 18 32 13" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M29 4l1.5 3.5L34 9l-3.5 1.3L29 14l-1.3-3.7L24 9l3.7-1.5Z" fill="currentColor"/>
+    </svg>
+    <span>MINIMA · FOCUS</span>
+  </div>
+  <h2 id="site-approval-heading">Allow website blocking?</h2>
+  <p class="approval-detail">Your browser will ask for access only to the sites below.</p>
+  <ul id="site-approval-list" aria-label="Websites Minima asked to access"></ul>
+  <div class="approval-actions">
+    <button id="site-approval-allow" type="button" disabled>Continue to approval</button>
+    <button id="site-approval-cancel" type="button" disabled>Cancel</button>
+  </div>
+  <p id="site-approval-status" role="status"></p>
+</main>
+<script src="site-approval.js"></script></html>

@@ -9,6 +9,7 @@ studio-prefs-*.json
 voice-prefs-*.json
 voice-chats-*.json
 focus-browser-*.json
+focus-native-endpoint.json*
 *.sqlite*
 *.log
 *.pem

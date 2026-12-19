@@ -160,6 +160,7 @@ export function MemorySettings() {
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState<Change>();
   const editorId = useId();
+  const conceptSearch = useRef<HTMLInputElement>(null);
   const phrase = search.trim();
   const resultKey = JSON.stringify([memoryScope, selectedScope, selectedType, phrase, revision]);
   const tree = folderTree(folders ?? []);
@@ -282,16 +283,18 @@ export function MemorySettings() {
       </div>
     </div>
     <div className="mp-memory-filters" data-scope={memoryScope}>
-      {memoryScope === 'chapter' && <button type="button" className="mp-memory-pick" disabled={!folders || busy} onClick={() => { setChapterQuery(''); setChapterOpen(true); }}>
+      {memoryScope === 'chapter' && <button type="button" className="mp-memory-pick" title={scope?.name ?? 'All chapters'} aria-haspopup="dialog" disabled={!folders || busy} onClick={() => { setChapterQuery(''); setChapterOpen(true); }}>
         <BookOpen size={17} aria-hidden="true"/><span>{scope?.name || 'All chapters'}</span><ChevronDown size={15} aria-hidden="true"/>
       </button>}
-      <label className="mp-memory-search">
-        <Search size={17} aria-hidden="true"/>
-        <input aria-label="Search concepts" type="search" value={search} maxLength={120} disabled={busy}
+      <div className="mp-memory-search" role="search" aria-label="Search learning memory">
+        <Search size={16} aria-hidden="true"/>
+        <input ref={conceptSearch} autoComplete="off" aria-label="Search concepts" type="search" value={search} maxLength={120} disabled={busy}
           onChange={e => updateFilter(() => setSearch(e.target.value))} placeholder="Search concepts"/>
-      </label>
+        {search&&<button type="button" className="mp-memory-search-clear" aria-label="Clear concept search" disabled={busy}
+          onClick={()=>{updateFilter(()=>setSearch(''));conceptSearch.current?.focus();}}><X size={14} aria-hidden="true"/></button>}
+      </div>
       <label className="mp-memory-type">
-        <select aria-label="Memory type" value={selectedType ?? ''} disabled={!folders || busy} onChange={e => {
+        <select aria-label="Memory type" title={currentType?.name??'All types'} value={selectedType ?? ''} disabled={!folders || busy} onChange={e => {
           const next = e.target.value as MemorySearch['category'] | '';
           updateFilter(() => setSelectedType(next || undefined));
         }}>
@@ -312,7 +315,7 @@ export function MemorySettings() {
           {memoryScope === 'global' ? 'Across your studies' : scope?.parentId ? tree.byId.get(scope.parentId)?.name || scope.name : 'All chapters'}
         </p>
         <details className="mp-memory-clear">
-          <summary>Clear memories…</summary>
+          <summary aria-label="Clear memories">Clear memories…</summary>
           <div className="mp-memory-clear-menu">
             {clearable && <button type="button" className="mp-memory-button" disabled={busy} onClick={event => {
               event.currentTarget.closest('details')?.removeAttribute('open');

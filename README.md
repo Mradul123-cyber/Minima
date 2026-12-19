@@ -55,14 +55,16 @@ Alternatively, set that variable in your local environment before launching Mini
 
 ## Focus (optional)
 
-- In **Settings > Focus**, enable activity monitoring and choose whether Minima can observe apps, websites, or both. Add the apps and websites you want reminded or blocked. For app blocking use the exact executable path; protected Windows apps are never blocked.
-- For websites, open **Connections > Manage pairing** after granting Website activity permission. Load the unpacked extension from `browser-extension` in Chrome or Edge. Copy its extension ID from its options into Minima, save it, then paste the Minima pairing code back into the extension. Leave private-window access off.
-- Grant per-site access in the extension options for overlays, and YouTube access for Smart monitoring. Minima classifies YouTube using only title and channel on-device; it leaves uncertain videos alone.
+- In **Settings > Focus**, enable activity monitoring and choose whether Minima can observe apps, websites, or both. Add the apps and websites you want reminded or blocked. Use the app picker to select installed apps; protected Windows apps are never blocked.
+- For websites, enable **Website activity permission**, then choose **Add to Chrome** or **Add to Edge** in a release that has the store listing configured. Turning on Website activity in Privacy, or choosing it when starting Activity monitoring, opens the browser’s tab-access approval in the connected browser. Minima waits for the browser to grant access before observing websites. Minima connects automatically over Native Messaging; there is nothing to copy or paste.
+- For unpublished development, register the versioned host and load the unpacked extension once in each test browser. See [Windows native messaging setup](native-host/README.md).
+- Approve site access in the browser review when adding a distraction. After replacing an older unpacked extension, the rules are still present; use **Review browser access** on a rule to grant access to the new extension ID. Minima classifies YouTube using only title and channel on-device; it leaves uncertain videos alone.
+- **Private windows:** Off by default. In Minima, use **Include private windows → Enable in Chrome/Edge** to open the extension’s details, then grant **Allow in Incognito/InPrivate** in the browser. When the browser confirms permission and website monitoring is on, those visits count in local Activity and use the same distraction rules, reminders, and daily limits. When activity sharing is allowed, they may contribute to totals sent to Dot; raw history stays local.
 - **Privacy & permissions** has the Never track list, fixed 60-day local retention, and separate choices for sharing relevant activity totals with Dot. Revoking access preserves existing history and lists.
 
 ## Local data and testing
 
-Keep both config files, credentials, browser pairing codes, databases, and local logs outside Git. Activity monitoring is off by default and activity sharing starts at Ask every time. The unpacked browser extension is optional and isn't installed automatically. Slack can retain the messages sent through it.
+Keep both config files, credentials, native host endpoint files, databases, and local logs outside Git. Activity monitoring is off by default and activity sharing starts at Ask every time. The unpacked browser extension is optional and isn't installed automatically. Slack can retain the messages sent through it.
 
 ```powershell
 npm run lint

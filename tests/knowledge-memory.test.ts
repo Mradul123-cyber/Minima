@@ -156,3 +156,79 @@ test('relates concepts only through explicit owner-scoped aliases and one-hop co
     assert.deepEqual(memory.search(owner, { concept: 'RV', related: true }), { matches: [], relatedConcepts: [] });
   } finally { db.close(); }
 });
+
+test('daily knowledge updates stay in the exact owner and half-open day; no later or deleted content is emitted', () => {
+  const start=Date.parse('2026-12-17T18:30:00.000Z'), end=start+86_400_000;
+  let at=start-1;
+  const {db}=open();
+  const memory=createKnowledgeMemory(db,()=>new Date(at));
+  const put=(key:string,text:string,who=owner)=>memory.apply(who,key,[{op:'create',folderId,text,observation:'RAW OBSERVATION'}]);
+  const find=(text:string)=>memory.search(owner,{query:text}).matches[0]!.id;
+  try {
+    put('previous','Previous day material');
+    const previous=find('Previous day material');
+    at=start;
+    put('start','At start');
+    put('would-update','Text edited tomorrow');
+    const toEdit=find('Text edited tomorrow');
+    put('would-delete','Text deleted tomorrow');
+    const laterDelete=find('Text deleted tomorrow');
+    put('deleted','Delete today secret');
+    const deleted=find('Delete today secret');
+    put('resolved','Resolve this old confusion');
+    const resolved=find('Resolve this old confusion');
+    put('other','Wrong owner material','other');
+    at=start+20;
+    memory.apply(owner,'evidence-only',[{op:'update',id:previous,observation:'Additional evidence only'}]);
+    memory.delete(owner,deleted);
+    memory.apply(owner,'resolve',[{op:'resolve',id:resolved,observation:'Resolved raw observation'}]);
+    at=end-1;
+    put('last','At last millisecond');
+    at=end;
+    put('tomorrow','Beyond the boundary');
+    memory.edit(owner,toEdit,'Tomorrow only value');
+    memory.delete(owner,laterDelete);
+    const result=memory.dailyReportUpdates(owner,start,end);
+    assert.deepEqual(result.flatMap(row=>row.summary ? [row.summary] : []).sort(),
+      ['At last millisecond','At start','Resolve this old confusion']);
+    assert.equal(result.filter(row=>row.change==='deleted').length,1);
+    assert.equal(result.filter(row=>row.change==='resolved').length,1);
+    assert.ok(result.every(row=>row.chapter==='Kinematics and Relative Motion'&&typeof row.category==='string'));
+    const wire=JSON.stringify(result);
+    assert.doesNotMatch(wire,/OBSERVATION|Additional evidence|Deleted tomorrow|Delete today|Tomorrow only|Wrong owner|Beyond the boundary|Previous day/i);
+    assert.ok(!wire.includes(resolved));
+    assert.deepEqual(memory.dailyReportUpdates(owner,start,end+86_400_000),[]);
+    assert.deepEqual(memory.dailyReportUpdates(owner,end,end),[]);
+  } finally {db.close();}
+});
+
+test('daily journal bounds detail, supports metadata-only legacy rows, and honors clear and restore', () => {
+  const start=Date.parse('2026-12-17T18:30:00.000Z'), end=start+86_400_000;
+  let at=start;
+  const {db}=open();
+  const memory=createKnowledgeMemory(db,()=>new Date(at));
+  try {
+    db.prepare("INSERT INTO minima_kg_entries VALUES(?,?,?,?,?,?,?,?,'active')").run(
+      owner,'00000000-0000-4000-8000-000000000001',folderId,'Old private context','old private context','[]','[]',new Date(start).toISOString());
+    const legacy=memory.dailyReportUpdates(owner,start,end);
+    assert.equal(legacy[0]?.change,'updated');
+    assert.equal(legacy[0]?.summary,undefined);
+    for(let i=0;i<14;i++){
+      at++;
+      memory.apply(owner,'event'+i,[{op:'create',folderId,text:'New lesson '+i+' '+ 'x'.repeat(180)}]);
+    }
+    const result=memory.dailyReportUpdates(owner,start,end);
+    assert.equal(result.length,12);
+    assert.ok(result.every(row=>row.summary?.length===150));
+    const backup=memory.exportSnapshot(owner);
+    memory.clear(owner,folderId);
+    assert.deepEqual(memory.dailyReportUpdates(owner,start,end),[]);
+    memory.restoreSnapshot(owner,backup);
+    assert.deepEqual(memory.dailyReportUpdates(owner,start,end),[]);
+    const restored=backup.entries[0]!;
+    memory.edit(owner,restored.id,'New on-device revision');
+    assert.deepEqual(memory.dailyReportUpdates(owner,start,end).map(row=>row.summary),['New on-device revision']);
+    memory.clear(owner);
+    assert.deepEqual(memory.dailyReportUpdates(owner,start,end),[]);
+  } finally {db.close();}
+});
