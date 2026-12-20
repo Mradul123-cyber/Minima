@@ -1,6 +1,12 @@
 import { resolve } from 'node:path';
+import { createRequire } from 'node:module';
 import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
+
+// Resolve the stylesheet and fonts from the KaTeX instance that emits the
+// Markdown math markup, even when npm installs a different version at the root.
+const requireFromRenderer = createRequire(import.meta.url);
+const requireFromRehypeKatex = createRequire(requireFromRenderer.resolve('rehype-katex'));
 
 export default defineConfig({
   main: {
@@ -19,6 +25,11 @@ export default defineConfig({
   },
   renderer: {
     root: 'src/renderer',
+    resolve: {
+      alias: {
+        'katex/dist/katex.min.css': requireFromRehypeKatex.resolve('katex/dist/katex.min.css'),
+      },
+    },
     plugins: [
       react(),
       {

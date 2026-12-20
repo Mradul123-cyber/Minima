@@ -17,7 +17,10 @@ const previews: Record<VoicePrefs['language'], string> = {
 
 type Step = { text: string; key?: string };
 type Identity = { conversationId: string; responseId: string };
+type ClockOptions={exact?:boolean;language?:VoicePrefs['language']};
+type VoiceClockFrame = {key:string|undefined;seconds:number;duration?:number;complete:boolean};
 type Segment = {
+  scheduled: {start:number;end:number;seconds:number}[]; finishedSeconds:number;
   id: string; buffers: Float32Array[]; parts: Uint8Array[]; received: number;
   pending: number; doneAt?: number; error?: string; end?: number; begins?: number;
   announced: boolean; produced: boolean;
@@ -28,7 +31,7 @@ type Playback = {
 };
 
 function makeSegment(): Segment {
-  return { id: crypto.randomUUID(), buffers: [], parts: [], received: 0, pending: 0, announced: false, produced: false };
+  return { id: crypto.randomUUID(), buffers: [], parts: [], received: 0, pending: 0, scheduled:[], finishedSeconds:0, announced: false, produced: false };
 }
 
 function collect(segment: Segment, chunk: Uint8Array) {
@@ -69,6 +72,15 @@ function voiceError(message: unknown, otherwise: string) {
 
 export function usePilotSpeech(prefs: VoicePrefs) {
   const [busy, setBusy] = useState(false);
+  const [paused,setPaused]=useState(false);
+  const suspended=useRef(false);
+  function togglePause(){
+    const context=output.current;
+    if(!current.current||!context)return;
+    suspended.current=!suspended.current;
+    setPaused(suspended.current);
+    void (suspended.current?context.suspend():context.resume()).catch(()=>stop());
+  }
   const [error, setError] = useState('');
   const output = useRef<AudioContext | null>(null);
   const current = useRef<Playback | null>(null);
@@ -77,7 +89,9 @@ export function usePilotSpeech(prefs: VoicePrefs) {
     try {
       const context = output.current ?? new AudioContext();
       output.current = context;
-      if (context.state !== 'running') void context.resume().catch(() => {});
+      if (context.state !== 'running'||suspended.current) void context.resume().catch(() => {});
+      suspended.current=false;
+      setPaused(false);
     } catch { /* Present a useful error if the user actually tries to play. */ }
   }
 
@@ -92,7 +106,7 @@ export function usePilotSpeech(prefs: VoicePrefs) {
 
   function start(
     steps: Step[], identity: Identity, voice: VoicePrefs['voice'],
-    onStep?: (key: string | undefined) => void,
+    onStep?: (key: string | undefined) => void, onClock?: (frame:VoiceClockFrame)=>void,clockOptions?:ClockOptions,
   ): Promise<void> {
     stop();
     const segments = steps.filter(step => step.text.trim());
@@ -145,6 +159,7 @@ export function usePilotSpeech(prefs: VoicePrefs) {
         pending.clear();
         if (current.current === run) current.current = null;
         if (notify) {
+          if(suspended.current)unlock();
           setBusy(false);
           if (message) setError(message);
           announce();
@@ -158,7 +173,7 @@ export function usePilotSpeech(prefs: VoicePrefs) {
         const segment = makeSegment();
         pending.set(next, segment);
         const req: VoiceRequest = {
-          ...identity, id: segment.id, text: step.text, voice, language: prefs.language,
+          ...identity, id: segment.id, text: step.text, voice, language: clockOptions?.language??prefs.language,
         };
         void bridge.VoiceSynthesize(req).then(result => {
           if (stopped) return;
@@ -190,6 +205,7 @@ export function usePilotSpeech(prefs: VoicePrefs) {
           source.start(time);
           segment.begins ??= time;
           segment.end = time + buffer.duration / rate;
+          if(onClock)segment.scheduled.push({start:time,end:segment.end,seconds:buffer.duration});
           segment.produced = true;
         }
       }
@@ -197,6 +213,10 @@ export function usePilotSpeech(prefs: VoicePrefs) {
       function tick() {
         if (stopped || !audio) return;
         try {
+          if(suspended.current){
+            timer=setTimeout(tick,50);
+            return;
+          }
           if (audio.state !== 'running') {
             if (performance.now() - starting > 2200) {
               finish('Audio could not start. Use Read aloud to play the reply.', true);
@@ -208,13 +228,22 @@ export function usePilotSpeech(prefs: VoicePrefs) {
             if (segment.error) { finish(segment.error, true); return; }
             const final = segment.doneAt !== undefined && performance.now() - segment.doneAt >= finalEventGraceMs;
             if (segment.pending >= PCM_BATCH || final) decode(segment);
-            enqueue(segment);
+            if(!clockOptions?.exact||final)enqueue(segment);
             if (!segment.announced && segment.begins !== undefined && audio.currentTime >= segment.begins) {
               segment.announced = true;
               announce(segments[index]?.key);
               request(index + 1);
             }
-            if (final && segment.buffers.length === 0 && (segment.end === undefined || audio.currentTime >= segment.end)) {
+            const complete=final&&segment.buffers.length===0&&(segment.end===undefined||audio.currentTime>=segment.end);
+            if(onClock&&segment.announced){
+              while(segment.scheduled.length&&segment.scheduled[0]!.end<=audio.currentTime)
+                segment.finishedSeconds+=segment.scheduled.shift()!.seconds;
+              const chunk=segment.scheduled[0];
+              const partial=chunk?Math.max(0,Math.min(chunk.seconds,(audio.currentTime-chunk.start)*rate)):0;
+              try{onClock({key:segments[index]?.key,seconds:segment.finishedSeconds+partial,
+                duration:final?Math.floor(segment.received/2)/SPEECH_RATE:undefined,complete});}catch{/* UI cannot interrupt audio. */}
+            }
+            if (complete) {
               if (!segment.produced) { finish('The voice provider did not return playable audio.', true); return; }
               pending.delete(index);
               index += 1;
@@ -241,13 +270,13 @@ export function usePilotSpeech(prefs: VoicePrefs) {
     });
   }
 
-  function play(steps: Step[], identity: Identity, onStep?: (key: string | undefined) => void) {
-    return start(steps, identity, prefs.voice, onStep);
+  function play(steps: Step[], identity: Identity, onStep?: (key: string | undefined) => void, onClock?: (frame:VoiceClockFrame)=>void,clockOptions?:ClockOptions) {
+    return start(steps, identity, prefs.voice, onStep, onClock,clockOptions);
   }
 
   function preview(voice: VoicePrefs['voice']) {
     return start([{ text: previews[prefs.language] }], { conversationId: previewConversation, responseId: previewResponse }, voice);
   }
 
-  return { play, stop, busy, error, unlock, preview };
+  return { play, stop, busy, error, unlock, preview, paused, togglePause };
 }

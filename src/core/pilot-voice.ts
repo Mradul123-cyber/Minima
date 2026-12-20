@@ -6,7 +6,8 @@ const language=z.union([spokenLanguage,z.literal('auto')]);
 const preferenceLanguage=language.transform(value=>value==='auto'?'hinglish':value);
 const identifier=z.string().uuid();
 const speech=z.string().trim().min(1).max(1000);
-const target=z.string().regex(/^(title|visual|notes|block-[0-7])$/);
+export const teachingTargetSchema=z.string().regex(/^(title|visual|notes|block-[0-7])$/);
+const target=teachingTargetSchema;
 
 export const voicePlaybackSpeed = { min: 0.5, max: 2, step: 0.05 } as const;
 export const voicePrefsSchema=z.strictObject({voice,language:preferenceLanguage,speed:z.number().min(voicePlaybackSpeed.min).max(voicePlaybackSpeed.max)});
@@ -15,9 +16,13 @@ export const voiceRequestSchema=z.strictObject({
  id:identifier,conversationId:identifier,responseId:identifier,text:speech,voice,language,
 });
 export const voiceSendSchema=z.strictObject({live:z.boolean(),reveal:z.boolean()});
+const revealTargets = z.preprocess(
+  value => typeof value === 'string' && target.safeParse(value).success ? [value] : value,
+  z.array(target).max(8),
+);
 export const teachingCueSchema=z.strictObject({
  say:speech,
- reveal:z.array(target).max(8).optional(),
+ reveal:revealTargets.optional(),
  highlight:z.array(target).max(6).optional(),
  scene:z.number().int().min(0).max(2).optional(),
 });

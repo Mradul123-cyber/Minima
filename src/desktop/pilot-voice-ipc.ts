@@ -154,9 +154,20 @@ export function installPilotVoice(authorize:(e:IpcMainInvokeEvent)=>void, getOwn
       return {ok:true,...result};
     } catch(error) {
       const code=error instanceof Error ? error.message.toLowerCase() : '';
+// Report only known classifications. Never log provider bodies, narration or keys.
+      const reason = stop.signal.aborted ? 'cancelled' : /credit|402|balance/.test(code) ? 'credits' :
+        /key was rejected|unauthorized/.test(code) ? 'authorization' : /capacity|rate.limit/.test(code) ? 'rate-limit' :
+        /timed out/.test(code) ? 'timeout' : /interrupted/.test(code) ? 'connection' :
+        /metadata|incomplete|without a sentence|invalid audio/.test(code) ? 'incomplete-audio' : 'provider';
+      if(reason!=='cancelled')console.warn('Minima narration:',reason);
       const msg=stop.signal.aborted ? 'Audio was cancelled.' :
         !configuredKey() ? 'Audio is not configured. Set the tts-cache-router key for this Minima profile.' :
-        /credit|402|balance/.test(code) ? 'Voice credits are unavailable. The board answer is still available.' :
+        reason==='credits' ? 'Voice credits are unavailable. The board answer is still available.' :
+        reason==='authorization' ? 'The voice provider rejected the configured key. The board answer is still available.' :
+        reason==='rate-limit' ? 'The voice service is at capacity. The board answer is still available.' :
+        reason==='timeout' ? 'The voice service timed out. The board answer is still available.' :
+        reason==='connection' ? 'The connection to the voice service ended early. The board answer is still available.' :
+        reason==='incomplete-audio' ? 'The voice service returned incomplete audio. The board answer is still available.' :
         'The voice service could not finish this segment. The board answer is still available.';
       return {ok:false,error:msg};
     } finally {active.delete(req.id);}
@@ -173,5 +184,5 @@ export function installPilotVoice(authorize:(e:IpcMainInvokeEvent)=>void, getOwn
     for(const playback of active.values()) if(playback.owner===owner&&playback.conversation===chat) playback.stop.abort();
     getService().clearConversation(owner,chat);
   });
-  return {readPrefs,backupSnapshot,restoreSnapshot,stopAll:()=>{for(const playback of active.values()) playback.stop.abort();}};
+  return {readPrefs,readStudio,backupSnapshot,restoreSnapshot,stopAll:()=>{for(const playback of active.values()) playback.stop.abort();}};
 }

@@ -1,4 +1,5 @@
 import { readBoardReply } from './ask-dot-board';
+import type { TeachingRejection } from './ask-dot-board';
 
 export type NarrationStep = { text: string; key?: string };
 
@@ -296,6 +297,21 @@ function splitSpeech(text: string, limit: number): string[] {
   }
   if (rest) result.push(rest);
   return result.filter(Boolean);
+}
+
+/** Authored teaching takes precedence; fallback only speaks validated visible board content. */
+export function planBoardNarration(reply: string, onTeachingRejected?: (issues: TeachingRejection) => void) {
+  const parsed = readBoardReply(reply, onTeachingRejected);
+  const authored = 'card' in parsed ? parsed.card.teaching : undefined;
+  const plan = authored?.map(cue => ({...cue, say: spokenText(cue.say)})).filter(cue => cue.say) ?? [];
+  if (plan.length) {
+    const dynamic = 'card' in parsed && plan.length===authored?.length ? parsed.card.dynamic : undefined;
+    return {mode:'teaching' as const, cues:plan, ...(dynamic ? {dynamic} : {})};
+  }
+  if (authored?.length) onTeachingRejected?.([{path:'teaching.say',code:'no_speakable_text'}]);
+  return {mode:'fallback' as const, cues:fallbackNarration(reply).map(step => ({
+    say:step.text, reveal:step.key ? [step.key] : [], highlight:step.key ? [step.key] : [], scene:undefined,
+  }))};
 }
 
 /** Only the board's visible regions can contribute; no raw transport fields are read. */

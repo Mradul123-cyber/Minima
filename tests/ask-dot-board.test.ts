@@ -49,8 +49,39 @@ test('accepts bounded teaching cues and preserves the visual answer when a cue i
   const scenes = [{diagram:model.diagram}];
   assert.deepEqual(readBoardReply(PILOT_RESPONSE + JSON.stringify({...model,teaching,scenes})), {card:{...model,teaching,scenes}});
   for (const bad of [
-    [{say:'Never execute code.',reveal:['window.location']}],
+    [{say:'Never execute code.',reveal:{target:'window.location'}}],
     [{say:'Never advance unbounded.',scene:999}],
     [{say:'No scripts.',script:'javascript'}],
   ]) assert.deepEqual(readBoardReply(PILOT_RESPONSE + JSON.stringify({...model,teaching:bad})),{card:model});
+});
+test('recovers a missing typed-block brace, a separate cue array and an omitted note tone together', () => {
+  const raw=PILOT_RESPONSE+[
+    '{"title":"Hydrogen bonding","blocks":[{"type":"prose","text":"An attraction."},"type":"math","latex":"D-H"}],',
+    '"notes":[{"title":"Remember","text":"Find the acceptor."}]}',
+  ].join('')+'\n[{"say":"एक attraction देखो।","reveal":["block-0"]},{"say":"अब notation देखो।","reveal":["block-1"]}]';
+  assert.deepEqual(readBoardReply(raw),{card:{
+    title:'Hydrogen bonding',blocks:[{type:'prose',text:'An attraction.'},{type:'math',latex:'D-H'}],
+    notes:[{title:'Remember',text:'Find the acceptor.',tone:'mint'}],
+    teaching:[{say:'एक attraction देखो।',reveal:['block-0']},{say:'अब notation देखो।',reveal:['block-1']}],
+  }});
+});
+
+test('recovery still rejects unsafe artwork and rejects unusable appended narration', () => {
+  const raw=PILOT_RESPONSE+'{"title":"Hydrogen bonding","blocks":[{"type":"prose","text":"Safe statement."}]}';
+  const issues:unknown[]=[];
+  assert.deepEqual(readBoardReply(raw+'\n[{"say":"Not a valid cue.","reveal":"document.body"}]',v=>issues.push(v)),{
+    card:{title:'Hydrogen bonding',blocks:[{type:'prose',text:'Safe statement.'}]},
+  });
+  assert.equal(issues.length,1);
+  const bad=PILOT_RESPONSE+'{"title":"Example","blocks":[{"type":"prose","text":"Safe statement."}],"diagram":{"alt":"No","shapes":[{"kind":"script","text":"unsafe"}]}}\n[{"say":"Safe source."}]';
+  assert.deepEqual(readBoardReply(bad),{text:'Safe statement.'});
+});
+
+test('permits extra JSON indentation but still enforces raw and compact board limits', () => {
+  const pretty=PILOT_RESPONSE + JSON.stringify(model,null,100).replaceAll('          ',' '.repeat(160));
+  assert.ok(pretty.length>4000 && pretty.length<16000);
+  assert.deepEqual(readBoardReply(pretty),{card:model});
+  const large=PILOT_RESPONSE+JSON.stringify({...model,blocks:Array.from({length:6},()=>({type:'prose',text:'x'.repeat(800)}))});
+  assert.match((readBoardReply(large) as {text:string}).text,/exceeded the size limit/);
+  assert.match((readBoardReply(PILOT_RESPONSE+' '.repeat(16001)+JSON.stringify(model)) as {text:string}).text,/exceeded the size limit/);
 });

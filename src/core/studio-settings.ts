@@ -11,6 +11,8 @@ export const studioPrefsSchema = z.object({
   enterSends: z.boolean(),
   resume: z.boolean(),
   sketches: z.boolean(),
+  showCompanion: z.boolean().default(true),
+  companionSize: z.enum(['small','medium','large']).default('medium'),
   motion: z.boolean(),
   liveTeaching: z.boolean(),
 });
@@ -19,7 +21,7 @@ export type StudioPrefs = z.infer<typeof studioPrefsSchema>;
 export const studioDefaults: StudioPrefs = {
   name: '', grade: '', examYear: '', avatarColor: 'Pine', exam: 'Both exams', boardTheme: 'chalk',
   lessonSize: 'standard', enterSends: true, resume: false,
-  sketches: true, motion: true, liveTeaching: true,
+  sketches: true, motion: true, liveTeaching: true, showCompanion:true, companionSize:'medium',
 };
 
 export function studioNeedsRestart(error:unknown) {

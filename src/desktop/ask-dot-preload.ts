@@ -1,12 +1,25 @@
 import type { VoiceChunk } from '../core/pilot-voice';
 import { contextBridge, ipcRenderer } from 'electron';
 import type { AskDotBridge } from '../core/ask-dot';
+import type { CompanionState, DesktopCompanionBridge } from '../core/desktop-companion';
 
 const bridge: AskDotBridge = {
+  TakeDockDraft: () => ipcRenderer.invoke('ask-dot:take-dock-draft'),
+  OnDockDraft: fn => {
+    const listener = () => fn();
+    ipcRenderer.on('ask-dot:dock-draft',listener);
+    return () => ipcRenderer.removeListener('ask-dot:dock-draft',listener);
+  },
   Status: () => ipcRenderer.invoke('ask-dot:status'),
   Connect: () => ipcRenderer.invoke('ask-dot:connect'),
   Disconnect: () => ipcRenderer.invoke('ask-dot:disconnect'),
-  Send: (text, previous, firstTurn, voiceMode) => ipcRenderer.invoke('ask-dot:send', text, previous, firstTurn, voiceMode),
+  Send: (text, previous, firstTurn, voiceMode, lecture) => ipcRenderer.invoke('ask-dot:send', text, previous, firstTurn, voiceMode,lecture),
+  LectureOpen: (id,raw,theme)=>ipcRenderer.invoke('ask-dot:lecture-open',id,raw,theme),
+  LectureFrame: (id,frame)=>ipcRenderer.invoke('ask-dot:lecture-frame',id,frame),
+  LectureClose: ()=>ipcRenderer.invoke('ask-dot:lecture-close'),
+  LectureStats: id=>ipcRenderer.invoke('ask-dot:lecture-stats',id),
+  CloudflareInfo: () => ipcRenderer.invoke('reasoning:cloudflare-info'),
+  CloudflareSend: turn => ipcRenderer.invoke('reasoning:cloudflare-send',turn),
   DailyReportRead: date=>ipcRenderer.invoke('ask-dot:daily-report-read',date),
   DailyReportSetEnabled: enabled=>ipcRenderer.invoke('ask-dot:daily-report-set-enabled',enabled),
   DailyReportSetHour: hour=>ipcRenderer.invoke('ask-dot:daily-report-set-hour',hour),
@@ -56,4 +69,28 @@ const bridge: AskDotBridge = {
   StudioExport: request => ipcRenderer.invoke('ask-dot:studio-export',request),
   Close: () => ipcRenderer.invoke('ask-dot:close'),
 };
-if (new URLSearchParams(location.search).get('view') === 'ask-dot') contextBridge.exposeInMainWorld('minimaAskDot', Object.freeze(bridge));
+const view = new URLSearchParams(location.search).get('view');
+if (view === 'ask-dot') contextBridge.exposeInMainWorld('minimaAskDot', Object.freeze(bridge));
+else if (view === 'minima-goku' || view === 'minima-dock') {
+  const companion: DesktopCompanionBridge = {
+    state: () => ipcRenderer.invoke('minima-companion:state'),
+    onState: fn => {
+      const listener = (_: unknown, state: CompanionState) => fn(state);
+      ipcRenderer.on('minima-companion:state', listener);
+      return () => ipcRenderer.removeListener('minima-companion:state', listener);
+    },
+    click: () => ipcRenderer.invoke('minima-companion:click'),
+    dragStart: () => ipcRenderer.invoke('minima-companion:drag-start'),
+    dragEnd: cancel => ipcRenderer.invoke('minima-companion:drag-end',cancel),
+    dismiss: () => ipcRenderer.invoke('minima-companion:dismiss'),
+    saveDraft: draft => ipcRenderer.invoke('minima-companion:save-draft',draft),
+    onDraftCleared: fn => {
+      const listener = () => fn();
+      ipcRenderer.on('minima-companion:draft-cleared',listener);
+      return () => ipcRenderer.removeListener('minima-companion:draft-cleared',listener);
+    },
+    openBoard: draft => ipcRenderer.invoke('minima-companion:open-board',draft),
+    dictate: () => ipcRenderer.invoke('minima-companion:dictate'),
+  };
+  contextBridge.exposeInMainWorld('minimaCompanion',Object.freeze(companion));
+}

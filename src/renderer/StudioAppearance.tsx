@@ -1,4 +1,4 @@
-import { AudioLines, BookOpen, Expand, Orbit, Palette, PanelsTopLeft, PencilLine, Pin, Sparkles } from 'lucide-react';
+import { AudioLines, BookOpen, Expand, Orbit, PanelsTopLeft, PencilLine, Sparkles } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode, Ref } from 'react';
@@ -6,6 +6,7 @@ import type { StudioPrefs } from '../core/studio-settings';
 import { MinimaMark } from './AskDotReply';
 import { Underline } from './StudioGeneralInk';
 import './studio-appearance.css';
+import goku from './assets/goku.png';
 
 function PaletteSketch() {
   return <svg className="sa-palette" aria-hidden="true" viewBox="0 0 260 110" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
@@ -29,10 +30,6 @@ function SplittingDiagram({ paired }: { paired: boolean }) {
   </svg>;
 }
 
-function Orb({ look = 'orbit' }: { look?: 'orbit' | 'nova' | 'pearl' }) {
-  return <span aria-hidden="true" className="sa-orb" data-look={look}><i/><i/></span>;
-}
-
 function LessonPreview({ prefs }: { prefs: StudioPrefs }) {
   const [paired, setPaired] = useState(false);
   return <section className="sa-lesson" aria-label="Example lesson preview" data-board-theme={prefs.boardTheme} data-size={prefs.lessonSize} data-motion={prefs.motion ? 'on' : 'off'}>
@@ -41,7 +38,7 @@ function LessonPreview({ prefs }: { prefs: StudioPrefs }) {
       <div><b>Tetrahedral splitting</b><h2 aria-live="polite">{paired ? 'Six electrons.' : 'Five electrons.'}<br/><em>{paired ? 'Four unpaired.' : 'Five unpaired.'}</em></h2><p>{paired ? <>The sixth electron pairs in one of the two lower <i>e</i> orbitals. The other four stay singly occupied.</> : 'In a high-spin d⁵ complex, each of the five orbitals gets one electron before any pairing occurs.'}</p></div>
       <figure className="sa-plot"><SplittingDiagram paired={paired}/>{prefs.sketches && <figcaption>{paired ? 'One pair in the lower set' : 'One electron per orbital'}</figcaption>}</figure>
     </div>
-    <div className="sa-sample-footer" aria-hidden="true"><Orb/><span className="sa-sample-dock"><PencilLine/>Ask Minima…<AudioLines/></span></div>
+    <div className="sa-sample-footer" aria-hidden="true"><span className="sa-sample-dock"><PencilLine/>Ask Minima…<AudioLines/></span></div>
   </section>;
 }
 
@@ -67,12 +64,14 @@ export default function StudioAppearance({ prefs, change, heading, feedback }: {
       <Row title="Chalk sketches" detail="Show handwritten annotations in the preview and sketches on the board welcome screen." icon={Sparkles}><Toggle label="Chalk sketches" checked={prefs.sketches} onChange={sketches => change({ sketches })}/></Row>
     </section>
     <section className="sa-section sa-companion" aria-labelledby="sa-companion-title">
-      <h2 id="sa-companion-title">Companion &amp; dock</h2>
-      <Row title="Show companion" detail="Available when the floating companion returns." icon={Orbit}><Toggle label="Show companion" checked={false}/></Row>
-      <Row title="Companion style" detail="Preview styles from the original design." icon={Palette}><div className="sa-buddies" role="group" aria-label="Companion style">{([['orbit', 'Orbit'], ['nova', 'Nova'], ['pearl', 'Pearl']] as const).map(([look, label]) => <button type="button" disabled key={look}><Orb look={look}/><span>{label}</span></button>)}</div></Row>
-      <Row title="Companion size" icon={Expand}><Segment label="Companion size" value="medium" choices={[[ 'small', 'Small' ], [ 'medium', 'Medium' ], [ 'large', 'Large' ]]}/></Row>
-      <Row title="Dock position" icon={Pin}><Segment label="Dock position" value="bottom" choices={[[ 'left', 'Left' ], [ 'bottom', 'Bottom' ], [ 'right', 'Right' ]]}/></Row>
-      <Row title="Animations" detail="Use gentle motion in the preview and on the board." icon={Sparkles}><Toggle label="Animations" checked={prefs.motion} onChange={motion => change({ motion })}/></Row>
+      <div className="sa-companion-heading">
+        <h2 id="sa-companion-title">Companion &amp; dock</h2>
+        <div className="sa-goku-preview" data-size={prefs.companionSize} data-enabled={prefs.showCompanion}>
+          <img src={goku} alt="Goku face preview" draggable={false}/>
+        </div>
+      </div>
+      <Row title="Show companion" detail="Goku appears when Minima starts. Click him once for the dock or double-click to open the board. Turn this off to open the board directly." icon={Orbit}><Toggle label="Show companion" checked={prefs.showCompanion} onChange={showCompanion => change({ showCompanion })}/></Row>
+      <Row title="Companion size" icon={Expand}><Segment label="Companion size" value={prefs.companionSize} choices={[[ 'small', 'Small' ], [ 'medium', 'Medium' ], [ 'large', 'Large' ]]} onChange={companionSize => change({ companionSize })}/></Row>
     </section>
   </article>;
 }

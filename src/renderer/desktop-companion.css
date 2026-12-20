@@ -1,0 +1,161 @@
+:root {
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  color-scheme: light dark;
+  background: transparent;
+  --glass: linear-gradient(175deg, #fff9, #edf0f7b0), #edeef3ec;
+  --edge: #29325832;
+  --ink: #313647;
+  --hint: #585e70;
+  --hover: #36325f12;
+  --card: #fafaff;
+  --focus: #5148cf;
+  --shadow: 0 5px 10px -3px #0d102e45, 0 1px 2px #12182d2b, inset 0 1px 0 #ffffff82;
+}
+.panel[data-dark=true] {
+    color-scheme: dark;
+    --glass: linear-gradient(170deg, #ffffff17, transparent 60%), #57575edb;
+    --edge: #29282f69;
+    --ink: #fafaff;
+    --hint: #e1e1e8;
+    --hover: #ffffff1a;
+    --card: #42424b;
+    --focus: #cac6ff;
+    --shadow: 0 6px 11px -4px #06061259, 0 1px 2px #10102142, inset 0 1px 0 #ffffff52;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body,#root{width:100%;height:100%;margin:0;overflow:hidden;background:transparent}
+button{cursor:pointer}button:disabled{cursor:default}button:focus-visible{outline:2px solid #b3e7ff;outline-offset:-2px}
+.orb-button{display:grid;place-items:center;width:100%;height:100%;border:0;padding:2px;background:transparent;touch-action:none;user-select:none;cursor:grab}
+.orb-button[data-held=true]{cursor:grabbing}
+.companion-image{width:100%;height:100%;min-height:0;object-fit:contain;pointer-events:none;transform-origin:50% 78%;animation:companion-rest 10s steps(90,end) infinite}
+.orb-button:hover .companion-image,.orb-button[data-held=true] .companion-image,.orb-button[data-open=true] .companion-image{animation:none}
+.orb-button:hover .companion-image{transform:scale(.992)}
+.orb-button[data-held=true] .companion-image{transform:scale(.97)}
+@keyframes companion-rest{0%,48%,100%{transform:translateY(0)} 25%{transform:translateY(-1.4px)}}
+.goku {
+  position: relative;
+  display: block;
+  height: 100%;
+  aspect-ratio: 5/12;
+  pointer-events: none;
+}
+.orb-button[data-face-left=true] .goku { scale: -1 1 }
+.orb-button[data-board-expand=true] .goku { filter: brightness(1.12) }
+.goku img, .upper-body, .blink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.goku .companion-image {
+  clip-path: inset(46% 0 0);
+  animation: none;
+}
+.orb-button:hover .goku .companion-image, .orb-button[data-held=true] .goku .companion-image { transform: none }
+.upper-body {
+  clip-path: inset(0 0 52%);
+  transform-origin: 55% 46%;
+  animation: breathe 4.7s ease-in-out infinite;
+}
+.blink {
+  opacity: 0;
+  animation: blink 10.3s linear infinite;
+}
+.orb-button[data-open=true] .upper-body { animation: acknowledge .5s ease-in-out }
+.orb-button[data-open=false]:hover .upper-body, .orb-button[data-held=true] .upper-body { animation-play-state: paused }
+.orb-button[data-held=true] .blink { animation: none }
+@keyframes breathe {
+  0%, 90%, 100% { transform: translateY(0) }
+  42% { transform: translateY(-1.1px) rotate(.45deg) }
+}
+@keyframes blink {
+  0%, 21%, 23%, 64%, 66%, 68%, 70%, 100% { opacity: 0 }
+  21.5%, 22.4%, 64.5%, 65.4%, 68.5%, 69.4% { opacity: 1 }
+}
+@keyframes acknowledge {
+  0%,100% { transform: none }
+  40% { transform: translate(1px,1px) rotate(1.2deg) }
+  70% { transform: translateY(-.6px) }
+}
+.panel {
+  /* Keep the composer stationary while the native window grows to fit content above it. */
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  padding: 10px 10px 14px;
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--ink);
+}
+.panel[data-open=false] { pointer-events: none }
+.panel[data-expanding=true] { opacity: 0 !important; transition: none !important }
+.panel button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  border-radius: 10px;
+  flex: none;
+  transition: background-color .13s, transform .13s;
+}
+.panel button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
+.panel button:hover:enabled, .panel button[aria-expanded=true] { background-color: var(--hover) }
+.panel button:active:enabled { transform: scale(.95) }
+.panel svg { width: 20px; height: 20px; flex: none }
+.composer {
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  border: 1px solid var(--edge);
+  background: var(--glass);
+  border-radius: 23px;
+  box-shadow: var(--shadow);
+  padding: 7px 12px 7px 11px;
+}
+.composer:focus-within { border-color: color-mix(in srgb, var(--edge), var(--focus) 20%) }
+.composer button { width: 36px; height: 34px }
+.composer button:disabled:not(.send) { opacity: .45 }
+.composer .capture svg { width: 22px; height: 22px }
+.composer .send {
+  margin-left: 6px;
+  height: 32px;
+  width: 32px;
+  margin-block: 1px;
+  border-radius: 9px;
+  color: #4538cf;
+  background: linear-gradient(145deg, #ced2ff, #b6baff);
+  box-shadow: inset 0 1px 1px #ffffffba, 0 2px 4px #1214324a;
+}
+.composer .send:enabled {
+  background: linear-gradient(145deg, #776df9, #5447d7);
+  color: white;
+}
+.composer .send:hover:enabled { filter: brightness(1.12) }
+.composer .send svg { width: 17px; height: 17px }
+textarea {
+  field-sizing: content;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 34px;
+  max-height: 144px;
+  line-height: 22px;
+  padding: 6px 0;
+  margin: 0 10px;
+  font-size: 17px;
+  font-weight: 400;
+  letter-spacing: -.22px;
+  resize: none;
+  outline: none;
+  overflow-wrap: anywhere;
+  background: transparent;
+  color: inherit;
+  scrollbar-width: thin;
+}
+textarea::placeholder { color: var(--hint); opacity: 1 }
+
+button,textarea{font:inherit}button{border:0;background:none;padding:0}textarea{border:0;field-sizing:fixed;max-height:34px;overflow:auto}
+.dock-notice{position:absolute;top:0;left:20px;right:20px;font-size:10px;line-height:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+@media(prefers-reduced-motion:reduce){.companion-image,.upper-body,.blink{animation:none!important}.panel button{transition:none}}

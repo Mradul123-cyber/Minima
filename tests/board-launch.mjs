@@ -24,7 +24,31 @@ async function launch() {
     session.fromPartition('minima-ask-dot').webRequest.onBeforeRequest(filter, cancel);
     globalThis.fetch = async () => { throw new Error('Network is disabled in this test.'); };
   });
-  const page = await app.firstWindow();
+  const byView = view => app.windows().find(candidate => new URL(candidate.url()).searchParams.get('view') === view);
+  const waitForView = async view => {
+    const deadline = Date.now()+10000;
+    while(Date.now()<deadline){
+      const found=byView(view);
+      if(found)return found;
+      await new Promise(resolve=>setTimeout(resolve,30));
+    }
+    assert.fail('Missing Minima window: '+view);
+  };
+  const goku=await waitForView('minima-goku');
+  const dock=await waitForView('minima-dock');
+  await goku.getByRole('button',{name:'Open Minima dock'}).click();
+  assert.equal(byView('ask-dot'),undefined,'First click must not open the board');
+  await dock.getByRole('textbox',{name:'Dock question'}).fill('Local draft from Goku');
+  await goku.getByRole('button',{name:'Open Minima board'}).click();
+  const page=await waitForView('ask-dot');
+  const dockDeadline=Date.now()+5000;
+  while(Date.now()<dockDeadline && await page.getByRole('textbox',{name:'Question',exact:true}).inputValue()!=='Local draft from Goku'){
+    await new Promise(resolve=>setTimeout(resolve,40));
+  }
+  assert.equal(await page.getByRole('textbox',{name:'Question',exact:true}).inputValue(),'Local draft from Goku');
+  assert.equal(await page.evaluate(()=>typeof window.minimaCompanion),'undefined');
+  assert.equal(await dock.evaluate(()=>typeof window.minimaAskDot),'undefined');
+  await page.getByRole('textbox',{name:'Question',exact:true}).fill('');
   page.setDefaultTimeout(10000);
   await page.waitForURL(url => url.searchParams.get('view') === 'ask-dot');
   await page.getByRole('textbox', { name: 'Question', exact: true }).waitFor();
@@ -41,12 +65,12 @@ async function launch() {
   assert.equal(data.studentBridge, 'undefined', 'The personal board must not expose student relay IPC.');
   assert.equal(data.rendererRequire, 'undefined');
   const windows = await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows().filter(window => !window.isDestroyed()).map(window => ({
+    BrowserWindow.getAllWindows().filter(window => !window.isDestroyed() && new URL(window.webContents.getURL()).searchParams.get('view')==='ask-dot').map(window => ({
       url: window.webContents.getURL(), security: window.webContents.getLastWebPreferences(),
     })).map(({ url, security }) => ({
       url, sandbox: security.sandbox, contextIsolation: security.contextIsolation, nodeIntegration: security.nodeIntegration,
     })));
-  assert.equal(windows.length, 1, 'Only the private board should exist after normal launch.');
+  assert.equal(windows.length, 1, 'Only one private board should exist after opening it from Goku.');
   assert.match(windows[0].url, /[?&]view=ask-dot/);
   assert.equal(new URL(windows[0].url).searchParams.has('student'), false);
   assert.equal(windows[0].sandbox, true);
@@ -58,7 +82,7 @@ async function launch() {
 async function checkFullscreen() {
   async function pressAndWait(expected) {
     await app.evaluate(({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows()[0];
+      const win = BrowserWindow.getAllWindows().find(w=>new URL(w.webContents.getURL()).searchParams.get('view')==='ask-dot');
       win.focus();
       win.webContents.focus();
       win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F11' });
@@ -66,7 +90,7 @@ async function checkFullscreen() {
     });
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline) {
-      if (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen()) === expected) return;
+      if (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w=>new URL(w.webContents.getURL()).searchParams.get('view')==='ask-dot').isFullScreen()) === expected) return;
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     assert.fail('F11 did not switch the native window to ' + (expected ? 'full screen' : 'windowed mode'));
@@ -78,7 +102,7 @@ async function checkFullscreen() {
 async function checkReload(page, hard) {
   const shortcut = hard ? 'Ctrl+Shift+R' : 'Ctrl+R';
   const started = app.evaluate(async ({ BrowserWindow }, { hard }) => {
-    const win = BrowserWindow.getAllWindows()[0];
+    const win = BrowserWindow.getAllWindows().find(w=>new URL(w.webContents.getURL()).searchParams.get('view')==='ask-dot');
     const contents = win.webContents;
     win.focus();
     contents.focus();
@@ -196,7 +220,7 @@ try {
   await settings.getByRole('heading', { name: 'No memories yet', exact: true }).waitFor();
   assert.equal(await settings.getByRole('alert').count(), 0);
   await settings.getByRole('button', { name: 'General', exact: true }).click();
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(420, 620));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w=>new URL(w.webContents.getURL()).searchParams.get('view')==='ask-dot').setSize(420, 620));
   await settings.locator('.sg-exams').waitFor();
   const overflows = await settings.locator('.studio-main').evaluate(pane => pane.scrollWidth > pane.clientWidth + 1);
   assert.equal(overflows, false, 'General settings must not scroll horizontally.');
@@ -216,7 +240,7 @@ try {
   assert.equal(await settings.getByRole('button', { name: 'Nova', exact: true }).isDisabled(), true);
   const narrowOverflow = await settings.locator('.studio-main').evaluate(pane => pane.scrollWidth > pane.clientWidth + 1);
   assert.equal(narrowOverflow, false, 'Appearance must not scroll horizontally.');
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 820));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w=>new URL(w.webContents.getURL()).searchParams.get('view')==='ask-dot').setSize(1280, 820));
   const themeChoices = settings.getByRole('group', { name: 'Theme', exact: true });
   assert.equal(await themeChoices.count(), 1);
   assert.equal(await settings.getByRole('switch', { name: 'Dark appearance' }).count(), 0);
@@ -477,7 +501,7 @@ try {
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Playback speed');
   assert.equal(await speedTarget.inputValue(), '2', 'Searching must not change the setting.');
   const permissionsBefore = await page.evaluate(() => window.minimaAskDot.Activity());
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(420, 620));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w=>new URL(w.webContents.getURL()).searchParams.get('view')==='ask-dot').setSize(420, 620));
   await page.waitForFunction(() => window.innerWidth < 650);
   for (const [section, title] of restored) await visit(section, title);
   const permissionsAfter = await page.evaluate(() => window.minimaAskDot.Activity());

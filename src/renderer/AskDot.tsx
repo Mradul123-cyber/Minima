@@ -2,6 +2,7 @@ import { ArrowUp, BookOpen, Camera, History, Layers, Mic, Moon, Paperclip, Penci
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import type { AskDotStatus } from '../core/ask-dot';
+import type { CloudflareInfo, ReasoningProvider } from '../core/reasoning';
 import { ASK_DOT_CHANNEL_TEST, ASK_DOT_MAX } from '../core/ask-dot';
 import { PILOT_PROMPT_MAX, readBoardReply } from '../core/ask-dot-board';
 import { MinimaMark, PilotReply } from './AskDotReply';
@@ -13,7 +14,10 @@ import type { StudioPrefs } from '../core/studio-settings';
 import { usePilotSpeech } from './AskDotVoice';
 import { defaultVoicePrefs, voicePlaybackSpeed } from '../core/pilot-voice';
 import type { VoicePrefs } from '../core/pilot-voice';
-import { fallbackNarration, spokenText } from '../core/pilot-narration';
+import { planBoardNarration,spokenText } from '../core/pilot-narration';
+import {readLectureReply} from '../core/experimental-lecture';
+import {prepareWriting} from '../core/teaching-stage';
+import {TeachingPlayer} from './TeachingPlayer';
 import { WelcomeArt, WelcomeHeading } from './AskDotArt';
 import type { ActivityAction, ActivitySnapshot } from '../core/pilot-activity-bridge';
 import AskDotHistory, { chatTitle as title } from './AskDotHistory';
@@ -41,6 +45,13 @@ function connectionText(status: AskDotStatus | undefined) {
 
 export default function AskDot() {
   const [status, setStatus] = useState<AskDotStatus>();
+  const [provider,setProvider] = useState<ReasoningProvider>('slack');
+  const [experimental,setExperimental]=useState(false);
+  const [lecturePlaying,setLecturePlaying]=useState<string>();
+  const [lectureMetrics,setLectureMetrics]=useState<Record<string,{latency?:number;bytes?:number;ready?:number;frames?:number;frameMs?:number;lastCue?:number}>>({});
+  const [cloudflare,setCloudflare] = useState<CloudflareInfo>();
+  const [useCloudflareMemory,setUseCloudflareMemory] = useState(false);
+  const refreshCloudflare = useCallback(() => window.minimaAskDot.CloudflareInfo?.().then(setCloudflare).catch(()=>{}), []);
   const [prompt, setPrompt] = useState('');
   const [history,setHistory]=useState<PilotHistory>({chats:[],folders:[]});
   const chats=history.chats;
@@ -84,7 +95,7 @@ export default function AskDot() {
   const [voiceConfigured,setVoiceConfigured]=useState(false);
   const teaching=prefs.liveTeaching;
   const [instant,setInstant]=useState(false);
-  const [playback,setPlayback]=useState<{id:string;view:BoardPresentation}>();
+  const [playback,setPlayback]=useState<{id:string;view:BoardPresentation;mode:'teaching'|'fallback'}>();
   const [spoken,setSpoken]=useState<ReadonlySet<string>>(new Set());
 
   const currentChat=useRef<string|undefined>(undefined);
@@ -139,6 +150,8 @@ export default function AskDot() {
   function stopSpeaking() {
     speechVersion.current++;
     speech.stop();
+    setLecturePlaying(undefined);
+    void window.minimaAskDot.LectureClose?.().catch(()=>{});
     setPlayback(undefined);
   }
 
@@ -151,27 +164,77 @@ export default function AskDot() {
     if (!turn.reply) return;
     stopSpeaking();
     const version=speechVersion.current;
-    const parsed=readBoardReply(turn.reply);
-    const authored='card' in parsed ? parsed.card.teaching : undefined;
-    const fallback=fallbackNarration(turn.reply);
-    const plan=authored?.map(cue=>({...cue,say:spokenText(cue.say)})).filter(cue=>cue.say) ?? [];
-    const cues=plan.length ? plan : fallback.map(step=>({say:step.text,reveal:step.key?[step.key]:[],highlight:step.key?[step.key]:[],scene:undefined}));
+    const narration=planBoardNarration(turn.reply, issues=>console.warn('Minima narration validation:',issues));
+    const {mode,cues}=narration;
+    const dynamic='dynamic' in narration?narration.dynamic:undefined;
     if (!cues.length) return;
+    const parsed=progressive&&mode==='teaching'?readBoardReply(turn.reply):undefined;
+    const card=parsed&&'card' in parsed?parsed.card:undefined;
+    const writing=card?prepareWriting(card,cues,dynamic):undefined;
     const revealed=new Set<string>(['title']);
+    const hasVisualCue=cues.some(c=>c.reveal?.includes('visual')||c.scene!==undefined);
     let scene:number|undefined;
-    if (progressive) setPlayback({id:turn.id,view:{revealed:new Set(revealed)}});
+    setPlayback({id:turn.id,mode,view:{revealed:progressive?new Set(revealed):undefined,writing}});
     try {
       await speech.play(cues.map((cue,index)=>({text:cue.say,key:String(index)})),{conversationId,responseId:turn.id},key=>{
-        if(version!==speechVersion.current) return;
-        const cue=cues[Number(key)];
+        if(version!==speechVersion.current||key===undefined) return;
+        const index=Number(key);
+        const cue=cues[index];
         if(!cue) return;
         for(const target of cue.reveal ?? []) revealed.add(target);
         if(cue.scene!==undefined) {scene=cue.scene;revealed.add('visual');}
+        if(writing&&!hasVisualCue&&index===cues.length-1)revealed.add('visual');
         setSpoken(current=>new Set([...current,turn.id]));
-        setPlayback({id:turn.id,view:{revealed:progressive ? new Set(revealed) : undefined,highlighted:new Set(cue.highlight ?? []),scene}});
-      });
+        setPlayback({id:turn.id,mode,view:{revealed:progressive ? new Set(revealed) : undefined,highlighted:new Set(cue.highlight ?? []),scene,writing}});
+      },writing?({key,seconds,duration,complete})=>{
+        if(version!==speechVersion.current||key===undefined)return;
+        const idx=Number(key);
+        const estimated=Math.max(1,(cues[idx]?.say.length??0)/14);
+        writing.clock.publish(idx,complete?1:duration?seconds/duration:Math.min(.84,seconds/estimated));
+      }:undefined,{exact:Boolean(writing&&dynamic)});
     } catch { /* The voice hook presents its playback error. */ }
     finally { if(version===speechVersion.current) setPlayback(undefined); }
+  }
+
+  async function playLecture(turn:Turn,conversationId:string,staticOnly=false){
+    const lecture=turn.reply&&readLectureReply(turn.reply);
+    if(!lecture||!turn.reply)return;
+    const raw=turn.reply;
+    stopSpeaking();
+    const version=speechVersion.current;
+    const last=lecture.cues.length-1;
+    if(!staticOnly)speech.unlock();
+    try{
+      const open=await window.minimaAskDot.LectureOpen(turn.id,raw,prefsRef.current.boardTheme);
+      if(version!==speechVersion.current)return;
+      setLectureMetrics(m=>({...m,[turn.id]:{...m[turn.id],ready:open.readyMs}}));
+      if(staticOnly){
+        await window.minimaAskDot.LectureFrame(turn.id,{cue:last,seconds:0,progress:1,static:true});
+        return;
+      }
+      const cues=lecture.cues.map(say=>spokenText(say)).filter(Boolean);
+      if(cues.length!==lecture.cues.length){setNotice('This lecture has an invalid voice cue. Use View complete lecture.');return;}
+      await window.minimaAskDot.LectureFrame(turn.id,{cue:0,seconds:0,progress:0,static:false});
+      if(version!==speechVersion.current)return;
+      setLecturePlaying(turn.id);
+      let lastSent=-1;
+      let cueSent=-1;
+      await speech.play(cues.map((text,i)=>({text,key:String(i)})),{conversationId,responseId:turn.id},key=>{
+        if(key!==undefined&&version===speechVersion.current)setSpoken(x=>new Set([...x,turn.id]));
+      },sample=>{
+        if(version!==speechVersion.current||sample.key===undefined||!sample.duration)return;
+        const cue=Number(sample.key),now=performance.now();
+        if(!sample.complete&&cue===cueSent&&now-lastSent<40)return;
+        cueSent=cue;lastSent=now;
+        void window.minimaAskDot.LectureFrame(turn.id,{cue,seconds:sample.seconds,duration:sample.duration,
+          progress:sample.complete?1:Math.min(1,sample.seconds/sample.duration),static:false}).catch(()=>{});
+      },{exact:true,language:'hinglish'});
+      if(version!==speechVersion.current)return;
+      await window.minimaAskDot.LectureFrame(turn.id,{cue:last,seconds:0,progress:1,static:true});
+      const stats=await window.minimaAskDot.LectureStats(turn.id);
+      if(stats)setLectureMetrics(m=>({...m,[turn.id]:{...m[turn.id],frames:stats.frames,frameMs:stats.maxFrameMs,lastCue:stats.lastCue}}));
+    }catch{if(version===speechVersion.current)setNotice('The experimental lecture window could not open safely.');}
+    finally{if(version===speechVersion.current)setLecturePlaying(undefined);}
   }
 
   const persistHistory=useCallback((next:PilotHistory)=>{
@@ -202,8 +265,29 @@ export default function AskDot() {
     return changeHistory({...history,chats:chats.filter(row=>!ids.has(row.id))},ids);
   }
   const chat = chats.find(c => c.id === active);
-  const live = status === 'board-pilot' || status === 'connected';
-  const limit = status === 'connected' ? ASK_DOT_MAX : PILOT_PROMPT_MAX;
+  const usingCloudflare = provider === 'cloudflare';
+  const live = usingCloudflare ? cloudflare?.configured === true : status === 'board-pilot' || status === 'connected';
+  const limit = usingCloudflare || status === 'connected' ? ASK_DOT_MAX : PILOT_PROMPT_MAX;
+  useEffect(() => {
+    const bridge = window.minimaAskDot;
+    if (!bridge.TakeDockDraft || !bridge.OnDockDraft) return;
+    let active = true;
+    let queue = Promise.resolve();
+    const take = () => {
+      queue = queue.then(async () => {
+        if (!active) return;
+        const incoming = await bridge.TakeDockDraft?.();
+        if (!incoming || !active) return;
+        boardTouched.current = true;
+        setPrompt(current => current ? current + '\n' + incoming : incoming);
+        requestAnimationFrame(() => composer.current?.focus());
+      }).catch(() => {});
+    };
+    const off = bridge.OnDockDraft(take);
+    take();
+    return () => { active = false; off(); };
+  }, []);
+  useEffect(() => { if (studio?.page === 'connections') void refreshCloudflare(); }, [studio?.page, refreshCloudflare]);
 
   useEffect(() => {
     void window.minimaAskDot.VoiceReadPreferences().then(setVoicePrefs).catch(()=>{});
@@ -296,7 +380,7 @@ export default function AskDot() {
   async function send(e?: FormEvent, fixed = false) {
     e?.preventDefault();
     const text = fixed ? ASK_DOT_CHANNEL_TEST : prompt.trim();
-    if (!text || busy || historyLocked.current || !chatsReady || (!live && !fixed)) return;
+    if (!text || busy || historyLocked.current || !chatsReady || (!live && !fixed) || (fixed && usingCloudflare)) return;
     if (!active&&chats.length>=maxHistoryChats) {setNotice('History is full. Delete some chats before starting a new one.');return;}
     boardTouched.current=true;
     const id = active ?? crypto.randomUUID();
@@ -311,7 +395,7 @@ export default function AskDot() {
     let context: string | undefined;
     if (previous?.reply) {
       const parsed = readBoardReply(previous.reply);
-      const response = 'card' in parsed ? parsed.card.blocks.find(b => b.type === 'prose')?.text ?? parsed.card.title : parsed.text;
+      const response = readLectureReply(previous.reply)?.summary ?? ('card' in parsed ? parsed.card.blocks.find(b => b.type === 'prose')?.text ?? parsed.card.title : parsed.text);
       context = 'Previous question: ' + previous.prompt.slice(0, 145) + '\nPrevious answer: ' + response.slice(0, 155);
     }
     if(!fixed&&status==='board-pilot'&&prefs.exam)context=('Student exam focus: '+(prefs.exam==='Both exams'?'JEE Main and JEE Advanced':prefs.exam)+'.\n'+(context??'')).slice(0,330);
@@ -323,15 +407,32 @@ export default function AskDot() {
     updateChat(id, c => ({ ...c, turns: [...c.turns, { id:turnId, prompt: text }] }));
     const mode={live:teaching && !fixed,reveal:instant};
     setInstant(false);
+    const lectureRequested=experimental&&!usingCloudflare&&!fixed;
+    const requestStarted=performance.now();
     let outcome: Turn;
     try {
-      const res = await window.minimaAskDot.Send(text, context, turnIndex === 0,mode);
+      const res = usingCloudflare ? await window.minimaAskDot.CloudflareSend({
+        question:text, exam:prefs.exam || undefined, useMemory:useCloudflareMemory, voice:mode,
+        history:(chat?.turns ?? []).filter(t => t.reply).slice(-4).map(t => {
+          const parsed = readBoardReply(t.reply ?? '');
+          const answer = readLectureReply(t.reply ?? '')?.summary ?? ('card' in parsed ? parsed.card.blocks.map(b => b.type === 'prose' ? b.text : b.latex).join('\n') : parsed.text);
+          return {question:t.prompt.slice(0,550),answer:answer.slice(0,850)};
+        }),
+      }) : await window.minimaAskDot.Send(text, context, turnIndex === 0,mode,lectureRequested);
       outcome = res.ok ? { id:turnId,prompt: text, reply: res.text } : { id:turnId,prompt: text, error: res.error };
-      setStatus(await window.minimaAskDot.Status().catch(() => status));
-    } catch { outcome = { id:turnId,prompt: text, error: 'Could not confirm the reply. Check the private Slack thread before trying again.' }; }
+      if (!usingCloudflare) setStatus(await window.minimaAskDot.Status().catch(() => status));
+    } catch { outcome = { id:turnId,prompt: text, error: usingCloudflare ? 'Could not confirm the Cloudflare reply. No fallback was sent.' : 'Could not confirm the reply. Check the private Slack thread before trying again.' }; }
+    if (usingCloudflare) void refreshCloudflare();
     updateChat(id, c => ({ ...c, turns: c.turns.map((t, i) => i === turnIndex ? outcome : t) }));
     setBusy(undefined);
-    if (autoTeach && outcome.reply && currentChat.current===id && versionAtSend===speechVersion.current) void say(outcome,id,true);
+    const producedLecture=outcome.reply?readLectureReply(outcome.reply):undefined;
+    if(producedLecture&&outcome.reply)setLectureMetrics(m=>({...m,[turnId]:{
+      latency:Math.round(performance.now()-requestStarted),bytes:new TextEncoder().encode(outcome.reply).length,
+    }}));
+    if (autoTeach && outcome.reply && currentChat.current===id && versionAtSend===speechVersion.current){
+      if(producedLecture)void playLecture(outcome,id);
+      else void say(outcome,id,true);
+    }
   }
 
   return <main className="minima-pilot" data-theme={prefs.boardTheme} data-lesson-size={prefs.lessonSize} data-motion={prefs.motion?'on':'off'}><div className="mp-board">
@@ -351,6 +452,25 @@ export default function AskDot() {
       close={closeStudio} version={studioVersion} audioBusy={speech.busy} chatCount={chats.length}
       historyBusy={!chatsReady||historySaving||Boolean(busy)} refreshAfterRestore={refreshAfterRestore} clearChats={()=>removeConversations(new Set(chats.map(row=>row.id)))} error={studioError} retrySave={studioIssue==='save'?saveStudio:undefined}
       voice={{prefs:voicePrefs,onChange:changeVoice,speech,configured:voiceConfigured}}
+      reasoning={<div className="studio-connection">
+        <p><strong>Reasoning provider</strong></p>
+        <div role="group" aria-label="Reasoning provider">
+          <button type="button" className="mp-chip" aria-pressed={!usingCloudflare} onClick={()=>setProvider('slack')} disabled={Boolean(busy)}>Dot + Slack</button>
+          <button type="button" className="mp-chip" aria-pressed={usingCloudflare} onClick={()=>{setProvider('cloudflare');void refreshCloudflare();}} disabled={Boolean(busy)}>Cloudflare Workers AI</button>
+        </div>
+        {!usingCloudflare && <label><input type="checkbox" checked={experimental} onChange={e=>setExperimental(e.target.checked)} disabled={Boolean(busy)}/> Experimental visual lectures</label>}
+        {experimental&&!usingCloudflare&&<p>Dot creates a bespoke lecture. It opens in an isolated window. Standard teaching remains unchanged when this is off.</p>}
+        {usingCloudflare && <>
+          <p>GPT-OSS 120B · High reasoning · Text only</p>
+          <p>Cloudflare receives your question and up to four recent turns from this chat. Dot + Slack remains the default when Minima reopens.</p>
+          <label><input type="checkbox" checked={useCloudflareMemory} onChange={e=>setUseCloudflareMemory(e.target.checked)} disabled={Boolean(busy)}/> Include relevant learning memories</label>
+          {cloudflare?.configured === false && <p>Add Cloudflare credentials locally, then reopen Connections.</p>}
+          {cloudflare?.configured && cloudflare.remainingNeurons === undefined && <p>Local allowance is unavailable. Minima won’t send if it can’t record usage.</p>}
+          {cloudflare?.remainingNeurons !== undefined && <p>Estimated daily allowance left in Minima: {cloudflare.remainingNeurons.toLocaleString()} neurons · resets at 00:00 UTC</p>}
+          {cloudflare?.last && <p>Last request: {(cloudflare.last.latencyMs / 1000).toFixed(2)} s · {cloudflare.last.inputTokens ?? '—'} input · {cloudflare.last.outputTokens ?? '—'} output · {cloudflare.last.reasoningTokens ?? '—'} reasoning · {cloudflare.last.estimatedNeurons !== undefined
+            ? '~' + cloudflare.last.estimatedNeurons + ' neurons' : 'usage unavailable; ~' + cloudflare.last.reservedNeurons + ' neurons reserved'}</p>}
+        </>}
+      </div>}
       connections={<div className="studio-connection">
         <p><strong>{connectionText(status)}</strong></p>
         {memoryRelay==='connected'&&<p>Memory and chat share this connection. Minima sends only selected context to your private channel.</p>}
@@ -368,21 +488,49 @@ export default function AskDot() {
     <section className={'mp-workspace' + (chat ? ' mp-active' : ' mp-home')} aria-label={chat ? 'Conversation' : 'New conversation'}>
       {!chat && <div className="mp-welcome"><WelcomeHeading/></div>}
       {chat && <div className="mp-feed" aria-live="polite">
-        {chat.turns.map((t, i) => <article className="mp-turn" key={t.id}>
+        {chat.turns.map((t,i)=>{
+          const lecture=t.reply?readLectureReply(t.reply):undefined;
+          const measurement=lectureMetrics[t.id];
+          return <article className="mp-turn" key={t.id}>
           <div className="mp-student">{t.prompt}</div>
-                    {t.reply ? <>
-            <PilotReply reply={t.reply} presentation={playback?.id===t.id ? playback.view : undefined}/>
+          {lecture ? <section className="mp-answer" aria-label="Experimental visual lecture">
+            <div className="mp-mentor"><MinimaMark/>Experimental lecture</div>
+            <div className="mp-lesson"><h1>{lecture.title}</h1></div>
+            <div className="mp-copy">{lecture.summary}</div>
             <div className="mp-narration-actions">
-              <button type="button" className="mp-chip" disabled={speech.busy} onClick={()=>{void speech.unlock();void say(t,chat.id);}}>
+              {lecturePlaying===t.id&&<span role="status">Teaching narration</span>}
+              <button type="button" className="mp-chip" disabled={speech.busy} onClick={()=>void playLecture(t,chat.id)}>{spoken.has(t.id)?'Replay lecture':'Play lecture'}</button>
+              <button type="button" className="mp-chip" onClick={()=>void playLecture(t,chat.id,true)}>View complete lecture</button>
+              <label>Speed <select aria-label="Lecture playback speed" value={voicePrefs.speed} onChange={e=>changeVoice({...voicePrefs,speed:Number(e.target.value)})}>
+                {[...new Set([.5,.75,1,1.25,1.5,2,voicePrefs.speed])].sort((a,b)=>a-b).map(v=><option key={v} value={v}>{v}x</option>)}
+              </select></label>
+            </div>
+            {measurement&&<p className="mp-status" data-lecture-metrics={JSON.stringify(measurement)}>{[
+              measurement.latency!==undefined?(measurement.latency/1000).toFixed(2)+' s question to reply':undefined,
+              measurement.bytes!==undefined?measurement.bytes.toLocaleString()+' bytes':undefined,
+              measurement.ready!==undefined?measurement.ready+' ms window load':undefined,
+              measurement.frames!==undefined?measurement.frames+' clock updates':undefined,
+            ].filter(Boolean).join(' · ')}</p>}
+          </section> : t.reply ? <>
+            {playback?.id===t.id&&playback.view.writing?.dynamic?
+              <TeachingPlayer view={playback.view.writing} speed={voicePrefs.speed}
+                onReplay={()=>void say(t,chat.id,true)} onStatic={stopSpeaking}
+                paused={speech.paused} onPause={speech.togglePause}>
+                <PilotReply reply={t.reply} presentation={playback.view}/>
+              </TeachingPlayer>
+              :<PilotReply reply={t.reply} presentation={playback?.id===t.id ? playback.view : undefined}/>}
+            <div className="mp-narration-actions">
+              {playback?.id===t.id && <span role="status" className="mp-status">{playback.mode==='teaching' ? 'Teaching narration' : 'Reading board text'}</span>}
+              <button type="button" className="mp-chip" disabled={speech.busy} onClick={()=>{void speech.unlock();void say(t,chat.id,teaching&&!instant);}}>
                 {spoken.has(t.id) ? 'Replay' : 'Read aloud'}
               </button>
             </div>
           </> : <p className="mp-pending">{t.error ?? (busy === 'send' && i === chat.turns.length - 1 ? 'Minima is working on it…' : 'The reply was not saved. Check the private Slack thread.')}</p>}
-        </article>)}
+        </article>})}
         <div ref={feedEnd}/>
       </div>}
       <form className="mp-composer" aria-label="Ask Minima" onSubmit={e => void send(e)}>
-        <Tool label="Attach a PDF or image" muted onClick={() => setNotice('The private relay is text-only. Attachments are not sent.')}><Paperclip/></Tool>
+        <Tool label="Attach a PDF or image" muted onClick={() => setNotice('This board sends text only. Attachments are not sent.')}><Paperclip/></Tool>
         <textarea ref={composer} value={prompt} onChange={e => {boardTouched.current=true;setPrompt(e.target.value);}}
           onKeyDown={e => {
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
@@ -390,7 +538,7 @@ export default function AskDot() {
             e.preventDefault();
             if (!e.repeat) e.currentTarget.form?.requestSubmit();
           }} maxLength={limit} rows={1} placeholder="Ask Minima anything..." aria-label="Question"/>
-        <Tool label="Capture screen" muted onClick={() => setNotice('Screen captures are not sent through the private relay.')}><Camera/></Tool>
+        <Tool label="Capture screen" muted onClick={() => setNotice('This board does not send screen captures.')}><Camera/></Tool>
                 <Tool label="Voice typing" onClick={()=>{
           composer.current?.focus();
           void window.minimaAskDot.VoiceDictation().then(r=>{if(!r.ok)setNotice(r.error);}).catch(()=>setNotice('Use Windows+H to start Windows voice typing.'));
@@ -429,9 +577,10 @@ export default function AskDot() {
         <button className="mp-chip" type="button" onClick={() => useStarter('Solve this problem:')}><PencilLine/> Solve a problem</button>
         <button className="mp-chip" type="button" onClick={() => useStarter('Quiz me on')}><Layers/> Quiz me</button>
       </nav>}
-      {status === 'disconnected' && !studioOpen && <button type="button" className="mp-connect" disabled={Boolean(busy)} onClick={() => void connect()}>Connect Slack</button>}
-      {status === 'channel-test' && <button type="button" className="mp-connect" disabled={Boolean(busy)} onClick={() => void send(undefined, true)}>Send channel test</button>}
-      {status === 'setup' && <p className="mp-status">Private Slack setup required. Open Settings.</p>}
+      {usingCloudflare && <p className="mp-status">Cloudflare Workers AI · GPT-OSS 120B (High){cloudflare?.configured === false ? ' · Setup required' : ''}</p>}
+      {!usingCloudflare && status === 'disconnected' && !studioOpen && <button type="button" className="mp-connect" disabled={Boolean(busy)} onClick={() => void connect()}>Connect Slack</button>}
+      {!usingCloudflare && status === 'channel-test' && <button type="button" className="mp-connect" disabled={Boolean(busy)} onClick={() => void send(undefined, true)}>Send channel test</button>}
+      {!usingCloudflare && status === 'setup' && <p className="mp-status">Private Slack setup required. Open Settings.</p>}
       {notice && <p className="mp-status" role="status">{notice}</p>}
       {!chat && chats[0] && <button type="button" className="mp-resume" onClick={() => chats[0] && openChat(chats[0].id)}><History/> Continue <strong>{title(chats[0])}</strong><span aria-hidden="true">→</span></button>}
     </section>

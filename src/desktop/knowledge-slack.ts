@@ -8,6 +8,8 @@ import type { MemoryEntry, MemoryOp, MemoryResult, MemorySearch } from '../core/
 import { SlackError } from './slack-api';
 import type { SlackApi } from './slack-api';
 
+import {LECTURE_MARKER,RELAY_LECTURE,lectureSchema} from '../core/experimental-lecture';
+import {drawingGuide} from '../core/dynamic-teaching';
 const REQUEST = 'MINIMA_KG_REQUEST_V1';
 const SEARCH = 'MINIMA_KG_SEARCH_V1';
 const CONTEXT = 'MINIMA_KG_CONTEXT_V1';
@@ -110,7 +112,7 @@ export async function askSlackMemory(
   api: SlackApi, target: SlackTarget, token: string, prompt: string, previous: string | undefined, firstTurn: boolean,
   mem: SlackMemoryAdapter, signal: AbortSignal,
   wait: (ms: number, stop: AbortSignal) => Promise<void> = (ms, stop) => sleep(ms, undefined, { signal: stop }),
-  teaching?: VoiceDirective,
+  teaching?: VoiceDirective, experimental=false,
 ): Promise<string> {
   const channel = target.pilotChannelId;
   if (!channel || !/^[CG][A-Z0-9]{8,20}$/.test(channel) || target.dotId === target.ownerId)
@@ -126,8 +128,11 @@ export async function askSlackMemory(
   }
   if (typeof previous === 'string' && previous.trim()) request.context = previous.trim().slice(0, 330);
   if (teaching) request.teaching = teaching;
+  if(experimental)request.lecture=true;
   if (envelope(REQUEST, request).length > MAX_WIRE) delete request.context;
   if (envelope(REQUEST, request).length > MAX_WIRE) delete request.profile;
+  if(!experimental&&teaching?.live&&!teaching.reveal&&envelope(REQUEST,{...request,render:drawingGuide}).length<=MAX_WIRE)
+    request.render=drawingGuide;
   const wire = envelope(REQUEST, request);
   if (wire.length > MAX_WIRE) throw new SlackError('bad_prompt');
   await mem.verifyPrivate(signal);
@@ -187,6 +192,20 @@ export async function askSlackMemory(
         await mem.verifyPrivate(signal);
         await post(api, channel, token, context, signal, root);
         continue;
+      }
+      if(body.startsWith(RELAY_LECTURE)){
+        if(!experimental)continue;
+        const value=parse(body,RELAY_LECTURE);
+        if(!value||value.rid!==rid||!only(value,['rid','lecture','ops']))continue;
+        const decoded=lectureSchema.safeParse(value.lecture);
+        if(!decoded.success)continue;
+        const ops=memoryOpsSchema.safeParse(value.ops);
+        if(ops.success&&ops.data.length){
+          await mem.verifyPrivate(signal);
+          signal.throwIfAborted();
+          try{mem.apply(channel+':'+root+':'+rid,ops.data);}catch{/* Keep the valid lecture available. */}
+        }
+        return LECTURE_MARKER+'\n'+JSON.stringify(decoded.data);
       }
       if (!body.startsWith(FINAL)) continue;
       const value = parse(body, FINAL);

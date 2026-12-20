@@ -3,6 +3,8 @@ import { mkdirSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { installAskDot } from './ask-dot';
+import { startDesktopCompanion } from './desktop-companion';
+import { studioDefaults } from '../core/studio-settings';
 import { createKnowledgeMemory } from './knowledge-memory';
 import { seedKnowledgeFolders } from './knowledge-folders';
 
@@ -14,8 +16,15 @@ let tray: Tray | undefined;
 let database: DatabaseSync | undefined;
 let openBoard: ReturnType<typeof installAskDot> | undefined;
 
+let companion: ReturnType<typeof startDesktopCompanion> | undefined;
 function open() {
-  openBoard?.();
+  if(companion)companion.openBoard();
+  else openBoard?.();
+}
+
+function activate() {
+  if(companion)companion.activate();
+  else openBoard?.();
 }
 
 function localDevUrl(): string | undefined {
@@ -39,17 +48,22 @@ function start() {
   const icon = nativeImage.createFromBuffer(Buffer.from(trayPng, 'base64'));
   tray = new Tray(icon);
   tray.setToolTip(NAME);
-  openBoard = installAskDot(preload, renderer, localDevUrl(), () => knowledge, (active) => {
+  const devUrl = localDevUrl();
+  openBoard = installAskDot(preload, renderer, devUrl, () => knowledge, (active) => {
     tray?.setToolTip(active ? NAME + ' | Activity monitoring on' : NAME);
-  }, true);
+  }, true, open => companion?.setBoardOpen(open));
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open private board', click: open },
+    { label: 'Show Goku', click: () => companion?.resume() },
     { label: 'Disable blocking', click: () => openBoard?.disableBlocking() },
     { type: 'separator' },
     { label: 'Quit '+NAME, click: () => app.quit() },
   ]));
-  tray.on('click', open);
-  open();
+  tray.on('click', activate);
+  openBoard.startBackground();
+  const getPreferences=()=>openBoard?.companionPrefs()??studioDefaults;
+  companion = startDesktopCompanion({preload,renderer,devUrl,getPreferences,openBoard:draft=>openBoard?.(draft)});
+  if(!getPreferences().showCompanion)open();
 }
 
 app.setName(NAME);
@@ -62,8 +76,8 @@ app.setPath('userData', profile);
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', open);
-  app.on('activate', open);
+  app.on('second-instance', activate);
+  app.on('activate', activate);
   // The tray remains available when the private board closes.
   app.on('window-all-closed', () => {});
   app.on('will-quit', () => {

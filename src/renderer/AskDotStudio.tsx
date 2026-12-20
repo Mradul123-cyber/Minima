@@ -35,7 +35,7 @@ const groups = [
   ] },
   { title: 'System', pages: [
     { id: 'privacy', label: 'Privacy & permissions', icon: Shield, title: ['You decide', 'what’s shared.'], desc: 'Review the permissions Minima uses and change them here.', keywords: 'revoke privacy data permission app website tracking sharing retention exclusions slack' },
-    { id: 'connections', label: 'Connections', icon: Link2, title: ['Keep in', 'touch.'], desc: 'Manage your private Slack relay and see what’s available.', keywords: 'slack authorization connector dot vibrant coaching' },
+    { id: 'connections', label: 'Connections', icon: Link2, title: ['Keep in', 'touch.'], desc: 'Choose a reasoning provider and manage what’s available.', keywords: 'slack authorization connector dot cloudflare reasoning provider vibrant coaching' },
     { id: 'storage', label: 'Storage & data', icon: Database, title: ['Keep what', 'matters.'], desc: 'See what Minima stores locally and manage it by category.', keywords: 'files disk bytes delete export cached audio clear history pdf' },
     { id: 'about', label: 'About', icon: CircleHelp, title: ['A little', 'about Minima.'], desc: 'Version, keyboard help, and the people behind the type and icons.', keywords: 'version licenses licences credits help keyboard feedback' },
   ] },
@@ -50,9 +50,9 @@ export type StudioPage = typeof pages[number]['id'];
 type Props={
   initial:StudioPage; initialSearch?:boolean; prefs:StudioPrefs; change:(update:Partial<StudioPrefs>)=>void;
   snapshot?:ActivitySnapshot; refresh:(data:ActivitySnapshot)=>void;
-  voice:VoiceControls; connections:ReactNode; close:()=>void; error:string; retrySave?:()=>void; version?:string; audioBusy:boolean; chatCount:number; historyBusy:boolean; clearChats:()=>Promise<void>; refreshAfterRestore:()=>Promise<void>;
+  voice:VoiceControls; connections:ReactNode; reasoning:ReactNode; close:()=>void; error:string; retrySave?:()=>void; version?:string; audioBusy:boolean; chatCount:number; historyBusy:boolean; clearChats:()=>Promise<void>; refreshAfterRestore:()=>Promise<void>;
 };
-export default function AskDotStudio({initial,initialSearch,prefs,change,snapshot,refresh,voice,connections,close,error,retrySave,version,audioBusy,chatCount,historyBusy,clearChats,refreshAfterRestore}:Props) {
+export default function AskDotStudio({initial,initialSearch,prefs,change,snapshot,refresh,voice,connections,reasoning,close,error,retrySave,version,audioBusy,chatCount,historyBusy,clearChats,refreshAfterRestore}:Props) {
   const [page,setPage]=useState<StudioPage>(initial);
   const [openNav,setOpenNav]=useState(()=>!matchMedia('(max-width: 760px)').matches);
   const [searchOpen,setSearchOpen]=useState(Boolean(initialSearch));
@@ -163,7 +163,7 @@ export default function AskDotStudio({initial,initialSearch,prefs,change,snapsho
         {page==='daily-report'&&<StudioDailyReport openConnections={()=>go('connections')}/>}
         {page==='activity'&&<ActivityPanel snapshot={snapshot} refresh={refresh} settingsMode={false}/>}
         {page==='privacy'&&<StudioPrivacy snapshot={snapshot} refresh={refresh}/>}
-        {page==='connections'&&<StudioConnections connections={connections}/>}
+        {page==='connections'&&<StudioConnections connections={connections} reasoning={reasoning}/>}
         {page==='storage'&&<StudioStorage audioBusy={audioBusy} chatCount={chatCount} historyBusy={historyBusy} clearChats={clearChats} refreshAfterRestore={refreshAfterRestore} openMemory={()=>go('memory')} openActivity={()=>go('activity')}/>}
         {page==='about'&&<StudioAbout version={version}/>}
         </StudioPageBoundary>

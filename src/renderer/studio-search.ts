@@ -24,10 +24,7 @@ const labels = {
     ['Chalk sketches','Study board','welcome art drawings annotations illustration',aria('Chalk sketches')],
     ['Companion & dock','Appearance','floating goku orb pet dock',heading('Companion & dock')],
     ['Show companion','Companion & dock','visibility floating pet goku',aria('Show companion')],
-    ['Companion style','Companion & dock','pet orbit nova pearl character appearance',aria('Companion style')],
     ['Companion size','Companion & dock','small medium large character',aria('Companion size')],
-    ['Dock position','Companion & dock','left right bottom place',aria('Dock position')],
-    ['Animations','Companion & dock','motion reduced animations disable',aria('Animations')],
   ],
   voice: [
     ['Teaching voice','Voice & teaching','aarav mira narration sound preview tts',heading('Teaching voice')],
@@ -78,6 +75,7 @@ const labels = {
     ['Revoke all activity access','Data controls','disable turn off permissions access',text('Revoke all activity access')],
   ],
   connections: [
+    ['Reasoning provider','Connections','cloudflare workers ai gpt oss model neurons allowance',heading('Reasoning provider')],
     ['Slack','Learning companion','authorize disconnect connect chat dot relay private slack',heading('Slack')],
     ['Vibrant Academy','Coaching platforms','coaching provider notes integration'],
   ],

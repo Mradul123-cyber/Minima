@@ -212,3 +212,21 @@ test('ordinary chat never offers or sends activity data even when Dot requests i
   assert.equal(out,'Study suggestion without activity.');
   assert.equal(posts,1);
 });
+
+test('the private Slack transport delivers the optional dynamic plan with the existing teaching board',async()=>{
+  const d={v:1,actions:[{id:'block-0',k:'write',c:0,at:100,to:800}]};
+  let rid='';
+  const api:SlackApi=async (method,params)=>{
+    if(method==='chat.postMessage'){
+      rid=readEnvelope(params.text??'').rid;
+      return {channel:target.pilotChannelId,ts:root};
+    }
+    assert.equal(method,'conversations.replies');
+    return {messages:[message(wire('MINIMA_KG_FINAL_V1',{rid,board:{...card,teaching:[{say:'Watch this step.'}],d}}),2)]};
+  };
+  const raw=await askSlackMemory(api,target,'token','Explain slopes',undefined,true,stub(),signal(),immediately);
+  const parsed=readBoardReply(raw);
+  assert.ok('card' in parsed);
+  assert.deepEqual(parsed.card.dynamic,d);
+  assert.equal(parsed.card.teaching?.[0]?.say,'Watch this step.');
+});

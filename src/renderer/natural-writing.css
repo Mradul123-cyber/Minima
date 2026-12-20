@@ -1,0 +1,18 @@
+.mp-writing [data-ink-state=hidden]{opacity:0}
+.mp-writing [data-ink-state=wet][data-ink=word]{
+  mask-image:linear-gradient(100deg,#000 0%,#000 43%,transparent 55%,transparent 100%);
+  mask-size:260% 100%;mask-position:var(--ink-edge) 0;mask-repeat:no-repeat;filter:brightness(1.07)
+}
+.mp-writing [data-ink-state=wet]:not([data-ink=word]){opacity:var(--ink-opacity,0)}
+.mp-writing [data-ink-wait=true]{visibility:hidden}
+.mp-writing-visual{position:relative;min-width:0}
+.mp-writing-visual>[data-legacy-visual=hidden]{visibility:hidden}
+.mp-equation-steps{display:grid;gap:4px;max-width:100%;min-width:0}
+.mp-equation-steps>[data-ink]{min-width:0}
+@media(prefers-reduced-motion:reduce){.mp-writing [data-ink-state=wet][data-ink=word]{mask-image:none}}
+
+.mp-responsive-reply{container-type:inline-size;min-width:0}
+.mp-fit-math,.mp-equation-steps{flex:0 0 100%;width:100%;max-width:100%;min-width:0}
+.mp-fit-math{overflow-x:auto;overflow-y:hidden;padding-block:2px}
+.mp-fit-math>div{width:max-content;padding-inline:2px}
+@container (max-width:850px){.mp-responsive-reply .mp-lesson.has-diagram{grid-template-columns:minmax(0,1fr)}}

@@ -5,6 +5,7 @@ import type { RestoreRequest, RestoreResult } from './studio-backup';
 import type { StudioPrefs, StudioStorage } from './studio-settings';
 import type { ActivitySettings } from './pilot-activity';
 import type { DailyReportSnapshot } from './daily-report';
+import type { CloudflareInfo, CloudflareTurn } from './reasoning';
 export const ASK_DOT_MAX = 2000;
 export const ASK_DOT_CHANNEL_TEST = 'Reply with MINIMA-CHANNEL-READBACK-OK';
 export const SLACK_REDIRECT = 'http://localhost:17382/slack/callback';
@@ -36,10 +37,18 @@ export function slackTarget(raw: unknown): SlackTarget | undefined {
 }
 
 export interface AskDotBridge {
+  TakeDockDraft?: () => Promise<string>;
+  OnDockDraft?: (fn: () => void) => () => void;
   Status: () => Promise<AskDotStatus>;
   Connect: () => Promise<AskDotResult>;
   Disconnect: () => Promise<AskDotStatus>;
-  Send: (text: string, previous?: string, firstTurn?: boolean, voiceMode?: VoiceSend) => Promise<AskDotResult>;
+  Send: (text: string, previous?: string, firstTurn?: boolean, voiceMode?: VoiceSend, lecture?:boolean) => Promise<AskDotResult>;
+  LectureOpen: (id:string, raw:string, theme:'paper'|'chalk')=>Promise<{readyMs:number}>;
+  LectureFrame: (id:string, frame:import('./experimental-lecture').LectureFrame)=>Promise<void>;
+  LectureClose: ()=>Promise<void>;
+  LectureStats: (id:string)=>Promise<{readyMs:number;frames:number;maxFrameMs:number;lastCue:number}|undefined>;
+  CloudflareInfo: () => Promise<CloudflareInfo>;
+  CloudflareSend: (turn: CloudflareTurn) => Promise<AskDotResult>;
   DailyReportRead:(date?:string)=>Promise<DailyReportSnapshot>;
   DailyReportSetEnabled:(enabled:boolean)=>Promise<DailyReportSnapshot>;
   DailyReportSetHour:(hour:number)=>Promise<DailyReportSnapshot>;

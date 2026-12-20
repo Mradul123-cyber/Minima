@@ -1,10 +1,14 @@
 import { installPilotActivity } from './pilot-activity-ipc';
 import { installPilotVoice } from './pilot-voice-ipc';
+import {createLectureHost} from './experimental-lecture-host';
+import {lectureFrameSchema,readLectureReply} from '../core/experimental-lecture';
 import { installStudioExport } from './studio-export';
 import { createDailyReports,normalizeReportReply } from './daily-report';
 import { createDailyReportAuth,DAILY_REPORT_NONEXPIRING,refreshDailyReportAuth } from './daily-report-auth';
 import type { DailyReportAuthorization } from './daily-report-auth';
 import { voiceSendSchema } from '../core/pilot-voice';
+import { cloudflareTurnSchema } from '../core/reasoning';
+import { createCloudflareReasoning, readCloudflareCredentials } from './cloudflare-reasoning';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -70,8 +74,9 @@ function awaitSlackCode(state: string, link: URL, signal: AbortSignal): Promise<
   });
 }
 
-export function installAskDot(preload: string, renderer: string, devUrl?: string, getKnowledge?: () => KnowledgeMemoryStore | undefined, activityIndicator?:(active:boolean)=>void, boardOnly=false) {
+export function installAskDot(preload: string, renderer: string, devUrl?: string, getKnowledge?: () => KnowledgeMemoryStore | undefined, activityIndicator?:(active:boolean)=>void, boardOnly=false, onBoardOpenChange?:(open:boolean)=>void) {
   let window: BrowserWindow | undefined;
+  let dockDraft = "";
   let authorization: DailyReportAuthorization | undefined;
   let authorizationEpoch=0;
   let recoveringReportAuth:Promise<void>|undefined;
@@ -102,6 +107,21 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
     return configured ? configured.teamId+':'+configured.ownerId : 'local-private-board';
   }
   const voice=installPilotVoice(authorize,voiceOwner,()=>window);
+  const lectureHost=createLectureHost(()=>window);
+  const lectureId=(id:unknown):id is string=>typeof id==='string'&&/^[0-9a-f-]{36}$/u.test(id);
+  ipcMain.handle('ask-dot:lecture-open',(e,id:unknown,raw:unknown,theme:unknown)=>{
+    authorize(e);
+    const lecture=typeof raw==='string'?readLectureReply(raw):undefined;
+    if(!boardPilot||!lecture||!lectureId(id))throw Error('Invalid experimental lecture.');
+    return lectureHost.open(id,lecture,theme==='paper'?'paper':'chalk');
+  });
+  ipcMain.handle('ask-dot:lecture-frame',(e,id:unknown,data:unknown)=>{
+    authorize(e);
+    const f=lectureFrameSchema.safeParse(data);
+    if(lectureId(id)&&f.success)return lectureHost.frame(id,f.data);
+  });
+  ipcMain.handle('ask-dot:lecture-close',e=>{authorize(e);lectureHost.dispose();});
+  ipcMain.handle('ask-dot:lecture-stats',(e,id:unknown)=>{authorize(e);return lectureId(id)?lectureHost.stats(id):undefined;});
   const activity=installPilotActivity(boardPilot,authorize,voiceOwner,()=>Boolean(window?.isVisible()&&window.isFocused()),activityIndicator,()=>{
     if(window?.isVisible()&&!window.isMinimized())window.minimize();
   },()=>disableReports());
@@ -191,6 +211,12 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
   });
   ipcMain.handle('ask-dot:status', async e => { authorize(e); await restoreReportAuthorization(); return status(); });
   ipcMain.handle('ask-dot:close', e => { authorize(e); window?.close(); });
+  ipcMain.handle('ask-dot:take-dock-draft', e => {
+    authorize(e);
+    const draft = dockDraft;
+    dockDraft = '';
+    return draft;
+  });
   function localMemory() {
     const knowledge = getKnowledge?.();
     if (!knowledge) throw new Error('Local Minima memory is unavailable.');
@@ -300,12 +326,53 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
     void credential.clear().catch(()=>{});
     return status();
   });
-  ipcMain.handle('ask-dot:send', async (e, text: unknown, previous: unknown, firstTurn: unknown, voiceMode: unknown): Promise<AskDotResult> => {
+  const cloudflare = createCloudflareReasoning({
+    database: join(app.getPath('userData'), 'reasoning-usage.sqlite'),
+    credentials: () => readCloudflareCredentials(join(app.getPath('userData'), 'cloudflare.env')),
+  });
+  ipcMain.handle('reasoning:cloudflare-info', e => {
+    authorize(e);
+    return boardPilot ? cloudflare.info() : {configured: false};
+  });
+  ipcMain.handle('reasoning:cloudflare-send', async (e, input: unknown): Promise<AskDotResult> => {
+    authorize(e);
+    if (!boardPilot) return {ok:false,error:'Cloudflare is unavailable on this board.'};
+    const parsed = cloudflareTurnSchema.safeParse(input);
+    if (!parsed.success) return {ok:false,error:'The Cloudflare question or recent context is invalid.'};
+    if (pending || oauth) return {ok:false,error:'Minima is busy.'};
+    const turn = parsed.data;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(150_000)]);
+    pending = controller;
+    try {
+      const notes: string[] = [];
+      if (turn.useMemory && getKnowledge?.()) {
+        const {knowledge,owner} = localMemory();
+        const terms = [...new Set(turn.question.toLowerCase().match(/[\p{L}][\p{L}-]{3,35}/gu) ?? [])]
+          .filter(word => !['what','when','which','where','this','that','with','from','give','please','solve','explain','about','does','would','could','answer'].includes(word)).slice(0,6);
+        const matches = new Map<string,string>();
+        for (const term of terms) {
+          for (const entry of knowledge.search(owner,{query:term,includeEvidence:false,limit:2}).matches)
+            if (matches.size < 3) matches.set(entry.id,entry.text);
+        }
+        notes.push(...knowledge.profile(owner).filter(entry => entry.folderId === 'global.learning-preferences').slice(0,2).map(entry => entry.text), ...matches.values());
+      }
+      const directive = turn.voice.live ? {...turn.voice,language:voice.readPrefs(voiceOwner()).language} : undefined;
+      return await cloudflare.send(turn,directive,notes,signal);
+    } catch {
+      return {ok:false,error:'Minima could not prepare the Cloudflare request.'};
+    } finally {
+      if (pending === controller) pending = undefined;
+    }
+  });
+  ipcMain.handle('ask-dot:send', async (e, text: unknown, previous: unknown, firstTurn: unknown, voiceMode: unknown, experimental:unknown): Promise<AskDotResult> => {
     authorize(e);
     if (typeof text !== 'string' || text.length > ASK_DOT_MAX || !text.trim()) return { ok: false, error: 'Enter a text prompt of 1 to 2,000 characters.' };
     if (pending || oauth) return { ok: false, error: 'Ask Dot is busy.' };
     const destination = target();
     if (!authorization || !destination) return { ok: false, error: 'Connect Slack before sending.' };
+    if(experimental===true&&(!boardPilot||!destination.pilotChannelId||!authorization.memory))
+      return {ok:false,error:'Experimental lectures need the private Dot + Slack memory relay.'};
     const controller = new AbortController();
     const deadline = AbortSignal.timeout(authorization.memory ? 210_000 : 120_000);
     const signal = AbortSignal.any([controller.signal, deadline]);
@@ -338,7 +405,7 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
                 },
                 apply: (key, ops) => { knowledge.apply(owner, key, ops); },
                 verifyPrivate: stop => verifyPrivateSlackPilot(api, destination, token, stop),
-              }, signal, undefined, voiceDirective);
+              }, signal, undefined, voiceDirective,experimental===true);
             return { ok:true, text:answer };
           }
           const payload = pilotRequest(text, typeof previous === 'string' ? previous.slice(0, 330) : undefined,voiceDirective);
@@ -359,11 +426,21 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
       if (pending === controller) pending = undefined;
     }
   });
-  const open = () => {
-    if (!boardOnly && !askDotEnabled()) return;
+  const startBackground = () => {
     try{activity.start();}catch{/* Activity cannot block the teaching board. */}
     runReport();
-    if (window && !window.isDestroyed()) { window.show(); window.focus(); return; }
+  };
+  const open = (draft?: string) => {
+    if (!boardOnly && !askDotEnabled()) return;
+    if (draft?.trim()) dockDraft = draft;
+    startBackground();
+    if (window && !window.isDestroyed()) {
+      if (window.isMinimized()) window.restore();
+      window.show();
+      window.focus();
+      if(dockDraft)window.webContents.send('ask-dot:dock-draft');
+      return;
+    }
     const { width, height } = screen.getPrimaryDisplay().workAreaSize;
     const win = new BrowserWindow({
       title: 'Minima', width: Math.min(1430, width - 30), height: Math.min(900, height - 24), minWidth: 380, minHeight: 420, frame: false, backgroundColor: '#17342c',
@@ -397,8 +474,9 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
     win.webContents.on('will-attach-webview', e => e.preventDefault());
     win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     win.webContents.session.setPermissionCheckHandler(() => false);
+    win.on('show', () => onBoardOpenChange?.(true));
     win.once('ready-to-show', () => win.show());
-    win.once('closed', () => { window = undefined; oauth?.abort(); pending?.abort(); voice.stopAll(); });
+    win.once('closed', () => { window = undefined; oauth?.abort(); pending?.abort(); voice.stopAll(); onBoardOpenChange?.(false); });
     const load = () => {
       if (!devUrl) return win.loadFile(renderer, { query: { view: 'ask-dot' } });
       const url = new URL(devUrl);
@@ -407,5 +485,7 @@ export function installAskDot(preload: string, renderer: string, devUrl?: string
     };
     void load().catch(() => { if (!win.isDestroyed()) win.close(); });
   };
-  return Object.assign(open,{disableBlocking:activity.disableBlocking});
+  return Object.assign(open,{disableBlocking:activity.disableBlocking,startBackground,companionPrefs:()=>{
+    try { return voice.readStudio(voiceOwner()); } catch { return null; }
+  }});
 }

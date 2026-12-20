@@ -53,6 +53,16 @@ TTS_CACHE_ROUTER_API_KEY=your_key_here
 
 Alternatively, set that variable in your local environment before launching Minima. This key is for the TTS Cache Router, which provides Maya narration. Leave it unset for a text-only board. Narration sends the speech text to the provider when new audio is needed.
 
+## Cloudflare Workers AI (optional, personal testing)
+
+Dot + Slack is unchanged and selected by default. In **Settings > Connections**, choose **Cloudflare Workers AI** to test `@cf/openai/gpt-oss-120b` at High reasoning through the [non-streaming Responses API](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/). It never switches providers or retries a failed request.
+
+Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in the Electron process environment, or put them in the local `%APPDATA%\Minima Board\cloudflare.env` file as two `NAME=value` lines. Use a token scoped to Workers AI inference for that account. Do not paste credentials into Minima chat or commit the file. Reopen Connections after editing the file; restart Minima if you changed the process environment.
+
+Only text and up to four recent turns from the current chat are sent. **Include relevant learning memories** is off by default; opting in shares a few selected notes without evidence records or IDs. Cloudflare never edits memory. Board rendering and voice use the existing Minima pipeline; voice still follows your separate TTS settings. Attachments, Slack memory operations and Daily Reports are not routed through Cloudflare.
+
+Connections shows latency, reported tokens, and estimated [neuron usage](https://developers.cloudflare.com/workers-ai/platform/pricing/). Minima reserves an estimate before sending, reconciles it when token usage arrives, and keeps the reserve if usage is unknown. The 10,000-neuron local estimate resets at 00:00 UTC and doesn't know about Cloudflare use elsewhere. For no overage charges, use a **Workers Free** account; Cloudflare's dashboard is authoritative.
+
 ## Focus (optional)
 
 - In **Settings > Focus**, enable activity monitoring and choose whether Minima can observe apps, websites, or both. Add the apps and websites you want reminded or blocked. Use the app picker to select installed apps; protected Windows apps are never blocked.
